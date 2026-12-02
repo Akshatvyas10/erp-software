@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { lazy, Suspense, useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,23 +18,29 @@ import { ClassroomDetailsSkeleton } from "@/components/common/skeletons/Classroo
 import AccessDenied from "@/components/auth/AccessDenied";
 import PermissionGate from "@/components/auth/PermissionGate";
 import { PERMISSIONS } from "@/constants/permissions";
-import HomeworkTab from "@/components/classrooms/HomeworkTab";
-import GradebookTab from "@/components/classrooms/GradebookTab";
 
 import { fetchClassroom } from "@/features/classrooms/api/classroomApi";
 import { useClassroomScope } from "@/features/classrooms/hooks/useClassroomScope";
-import {
-    ClassroomOverviewTab,
-    ClassroomStudentsTab,
-    ClassroomTimetableTab,
-    ClassroomAttendanceTab,
-    ClassroomRemarksTab,
-} from "@/features/classrooms/components/tabs";
+import { ClassroomOverviewTab } from "@/features/classrooms/components/tabs/ClassroomOverviewTab";
 import type { ClassroomEnrollment, ClassroomSubject, Subject } from "@/types/erp";
-import { lazy, Suspense } from "react";
 import { AssignClassTeacherDialog } from "@/features/classrooms/components/directory/AssignClassTeacherDialog";
 import { EditClassroomDialog } from "@/features/classrooms/components/directory/EditClassroomDialog";
 import { CloneStructureDialog } from "@/features/classrooms/components/directory/CloneStructureDialog";
+
+const HomeworkTab = lazy(() => import("@/components/classrooms/HomeworkTab"));
+const GradebookTab = lazy(() => import("@/components/classrooms/GradebookTab"));
+const ClassroomStudentsTab = lazy(() =>
+    import("@/features/classrooms/components/tabs/ClassroomStudentsTab").then((m) => ({ default: m.ClassroomStudentsTab }))
+);
+const ClassroomTimetableTab = lazy(() =>
+    import("@/features/classrooms/components/tabs/ClassroomTimetableTab").then((m) => ({ default: m.ClassroomTimetableTab }))
+);
+const ClassroomAttendanceTab = lazy(() =>
+    import("@/features/classrooms/components/tabs/ClassroomAttendanceTab").then((m) => ({ default: m.ClassroomAttendanceTab }))
+);
+const ClassroomRemarksTab = lazy(() =>
+    import("@/features/classrooms/components/tabs/ClassroomRemarksTab").then((m) => ({ default: m.ClassroomRemarksTab }))
+);
 
 const StudentClassroomPortalView = lazy(() =>
     import("@/features/classrooms/components/portal/StudentClassroomPortalView").then((m) => ({
@@ -103,16 +109,13 @@ export default function ClassroomDetails() {
     const enrollments = useMemo(() => (classroom?.enrollments ?? []) as ClassroomEnrollment[], [classroom?.enrollments]);
 
     // Ensure user doesn't stay on an unauthorized tab if permissions change
-    useEffect(() => {
-        if (!classroom) return;
-        if (activeTab === "gradebook" && !scope.canAccessGradebook) {
-            setActiveTab("overview");
-        } else if (activeTab === "attendance" && !scope.canAccessAttendance) {
-            setActiveTab("overview");
-        } else if (activeTab === "homework" && !scope.canAccessHomework) {
-            setActiveTab("overview");
-        }
-    }, [scope, activeTab, classroom]);
+    const effectiveTab: ActiveTab = !classroom
+        ? activeTab
+        : (activeTab === "gradebook" && !scope.canAccessGradebook) ||
+          (activeTab === "attendance" && !scope.canAccessAttendance) ||
+          (activeTab === "homework" && !scope.canAccessHomework)
+            ? "overview"
+            : activeTab;
 
     if (!can("classrooms", "read")) return <AccessDenied />;
 
@@ -526,7 +529,7 @@ export default function ClassroomDetails() {
             )}
 
             {/* ── 4. Interactive Tabs Navigation (Horizontally Scrollable on Mobile) ─── */}
-            <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as ActiveTab)} className="space-y-4">
+            <Tabs value={effectiveTab} onValueChange={(val) => setActiveTab(val as ActiveTab)} className="space-y-4">
                 <ScrollableTabsList>
                     <TabsList className="inline-flex w-max justify-start flex-nowrap whitespace-nowrap bg-muted/50 p-1 sm:p-1.5 rounded-xl sm:rounded-2xl h-auto border border-border/80 gap-1 sm:gap-1.5 shadow-2xs">
                         {scope.canAccessOverview && (

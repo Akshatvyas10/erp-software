@@ -68,8 +68,9 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
       toast.success('Collection targets CSV exported successfully');
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to export targets CSV');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'Failed to export targets CSV');
     } finally {
       setIsExporting(false);
     }

@@ -72,8 +72,9 @@ export function CloneStructureDialog({
             onSuccess();
             onOpenChange(false);
             setTargetClassroomId("");
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to clone structure");
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            toast.error(msg || "Failed to clone structure");
         } finally {
             setIsLoading(false);
         }

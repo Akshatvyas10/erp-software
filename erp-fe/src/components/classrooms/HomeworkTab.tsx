@@ -19,6 +19,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAuth, usePermissions } from "@/store/hooks";
 import type { ClassroomSubject } from "@/types/erp";
 
@@ -109,9 +110,8 @@ export default function HomeworkTab({ classroomId, classTeacherId, subjects }: {
             setCreateOpen(false);
             setFormData({ title: "", description: "", dueDate: undefined, subjectId: "" });
         },
-        onError: (err: any) => {
-            const detailMsg = err.response?.data?.errors?.[0]?.message || err.response?.data?.message || "Failed to create homework";
-            toast.error(detailMsg);
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create homework"));
         }
     });
 
@@ -129,9 +129,8 @@ export default function HomeworkTab({ classroomId, classTeacherId, subjects }: {
             qc.invalidateQueries({ queryKey: ["homework", classroomId] });
             setEditOpen(false);
         },
-        onError: (err: any) => {
-            const detailMsg = err.response?.data?.errors?.[0]?.message || err.response?.data?.message || "Failed to update homework";
-            toast.error(detailMsg);
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update homework"));
         }
     });
 
@@ -142,7 +141,7 @@ export default function HomeworkTab({ classroomId, classTeacherId, subjects }: {
             qc.invalidateQueries({ queryKey: ["homework", classroomId] });
             setDeleteId(null);
         },
-        onError: (err: any) => toast.error(err.response?.data?.message || "Failed to delete homework")
+        onError: (err: unknown) => toast.error(getApiErrorMessage(err, "Failed to delete homework"))
     });
 
     // Submissions Query for currently opened homework modal
@@ -171,8 +170,8 @@ export default function HomeworkTab({ classroomId, classTeacherId, subjects }: {
             setRemarkPromptSubmission(null);
             setNotCompletedRemark("");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.response?.data?.errors?.[0]?.message || "Failed to update submission");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update submission"));
         }
     });
 

@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Plus, Building2, Trash2, Loader2, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/common/DataTable";
 import { ResponsiveModal } from "@/components/common/ResponsiveModal";
@@ -9,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { motion } from "framer-motion";
 import { usePermissions } from "@/store/hooks";
 import AccessDenied from "@/components/auth/AccessDenied";
@@ -19,85 +21,104 @@ interface Department {
     head: { id: string; teacherId: string; account: { firstName: string; lastName: string } } | null;
 }
 
+interface TeacherOption {
+    id: string;
+    account: { firstName: string; lastName: string };
+    teacherId: string;
+}
+
 export default function DepartmentsPage() {
     const { can } = usePermissions();
-    const [departments, setDepartments] = useState<Department[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [isRefetching, setIsRefetching] = useState(false);
+    const queryClient = useQueryClient();
 
     // Create State
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [createName, setCreateName] = useState("");
     const [createHeadId, setCreateHeadId] = useState("");
-    const [teachers, setTeachers] = useState<{ id: string, account: { firstName: string, lastName: string }, teacherId: string }[]>([]);
-    const [submitting, setSubmitting] = useState(false);
 
     // Delete State
     const [departmentToDelete, setDepartmentToDelete] = useState<string | null>(null);
     const [deleteTargetName, setDeleteTargetName] = useState("");
 
-    useEffect(() => {
-        fetchDepartments();
-        if (can("departments", "create")) fetchTeachers();
-    }, []);
+    const canReadDepartments = can("departments", "read");
+    const canCreateDepartments = can("departments", "create");
 
-    const fetchDepartments = async (quiet = false) => {
-        if (quiet) setIsRefetching(true);
-        else setLoading(true);
-        try {
+    const {
+        data: departments = [],
+        isLoading: loading,
+        isFetching: isRefetching,
+        refetch: refetchDepartments,
+    } = useQuery<Department[]>({
+        queryKey: ["departments", "list"],
+        queryFn: async () => {
             const { data } = await api.get("/departments");
-            setDepartments(data.data.departments || []);
-        } catch (err) {
-            toast.error("Failed to load departments");
-        } finally {
-            setLoading(false);
-            setIsRefetching(false);
-        }
-    };
+            return data.data?.departments || [];
+        },
+        enabled: canReadDepartments,
+        staleTime: 60_000,
+    });
 
-    const fetchTeachers = async () => {
-        try {
+    const { data: teachers = [] } = useQuery<TeacherOption[]>({
+        queryKey: ["teachers", "department-options"],
+        queryFn: async () => {
             const { data } = await api.get("/teachers?limit=100");
-            setTeachers(data.data.teachers || []);
-        } catch (err) {
-            console.error(err);
-        }
-    };
+            return data.data?.teachers || [];
+        },
+        enabled: canReadDepartments && canCreateDepartments,
+        staleTime: 60_000,
+    });
 
-    const handleCreate = async (e: React.FormEvent) => {
+    const createMutation = useMutation({
+        mutationFn: async (payload: { name: string; headId: string | null }) => {
+            await api.post("/departments", payload);
+        },
+        onSuccess: () => {
+            toast.success("Department created successfully");
+            setIsCreateOpen(false);
+            setCreateName("");
+            setCreateHeadId("");
+            queryClient.invalidateQueries({ queryKey: ["departments"] });
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create department"));
+        },
+    });
+
+    const deleteMutation = useMutation({
+        mutationFn: async (id: string) => {
+            await api.delete(`/departments/${id}`);
+        },
+        onSuccess: () => {
+            toast.success("Department deleted successfully");
+            queryClient.invalidateQueries({ queryKey: ["departments"] });
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete department"));
+        },
+        onSettled: () => {
+            setDepartmentToDelete(null);
+            setDeleteTargetName("");
+        },
+    });
+
+    const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
         if (!createName.trim()) {
             toast.error("Department name is required");
             return;
         }
-        setSubmitting(true);
-        try {
-            await api.post("/departments", { name: createName, headId: createHeadId === "none" || !createHeadId ? null : createHeadId });
-            toast.success("Department created successfully");
-            setIsCreateOpen(false);
-            setCreateName("");
-            setCreateHeadId("");
-            fetchDepartments();
-        } catch (err: any) {
-            toast.error(err?.response?.data?.message ?? "Failed to create department");
-        } finally {
-            setSubmitting(false);
-        }
+        createMutation.mutate({
+            name: createName.trim(),
+            headId: createHeadId === "none" || !createHeadId ? null : createHeadId,
+        });
     };
 
-    const handleDelete = async () => {
+    const handleDelete = () => {
         if (!departmentToDelete) return;
-        try {
-            await api.delete(`/departments/${departmentToDelete}`);
-            toast.success("Department deleted successfully");
-            fetchDepartments();
-        } catch (err) {
-            toast.error("Failed to delete department");
-        } finally {
-            setDepartmentToDelete(null);
-            setDeleteTargetName("");
-        }
+        deleteMutation.mutate(departmentToDelete);
     };
+
+    const submitting = createMutation.isPending;
 
     const pageVariants = {
         hidden: { opacity: 0, y: 10 },
@@ -129,7 +150,7 @@ export default function DepartmentsPage() {
                         variant="outline"
                         size="icon"
                         className="h-10 w-10 border-border/80 bg-background hover:bg-accent hover:text-accent-foreground transition-all rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        onClick={() => fetchDepartments(true)}
+                        onClick={() => void refetchDepartments()}
                         disabled={loading || isRefetching}
                     >
                         <RefreshCw className={`h-4 w-4 text-muted-foreground ${isRefetching ? "animate-spin text-primary" : ""}`} />

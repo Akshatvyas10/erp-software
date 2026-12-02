@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -54,10 +54,10 @@ import {
 import { toast } from "sonner";
 
 // Leave Type Default Archetypes
-export const LEAVE_TYPE_KEYS = ["CL", "SL", "EL", "ML", "LWP"] as const;
+const LEAVE_TYPE_KEYS = ["CL", "SL", "EL", "ML", "LWP"] as const;
 export type LeaveTypeKey = (typeof LEAVE_TYPE_KEYS)[number];
 
-export const LEAVE_TYPE_METADATA: Record<LeaveTypeKey, { name: string; code: string; color: string; desc: string }> = {
+const LEAVE_TYPE_METADATA: Record<LeaveTypeKey, { name: string; code: string; color: string; desc: string }> = {
     CL: {
         name: "Casual Leave",
         code: "CL",
@@ -85,7 +85,7 @@ export const LEAVE_TYPE_METADATA: Record<LeaveTypeKey, { name: string; code: str
     LWP: {
         name: "Leave Without Pay",
         code: "LWP",
-        color: "bg-slate-500/10 text-slate-600 border-slate-500/20",
+        color: "bg-muted text-muted-foreground border-border",
         desc: "Unpaid absence approved beyond statutory credit quotas.",
     },
 };
@@ -278,7 +278,7 @@ export function LeaveRulePolicyDialog({
     const isEditMode = Boolean(policyToEdit?.id);
     const formId = useId();
 
-    const form = useForm<LeaveRulePolicyFormInput, any, LeaveRulePolicyFormValues>({
+    const form = useForm<LeaveRulePolicyFormInput, unknown, LeaveRulePolicyFormValues>({
         resolver: zodResolver(leaveRulePolicyFormSchema),
         defaultValues: {
             ruleName: "Standard Faculty Leave Policy",
@@ -422,8 +422,12 @@ export function LeaveRulePolicyDialog({
         form.handleSubmit(handleSubmit)();
     };
 
-    const currentStatus = form.watch("status");
-    const sandwichMode = form.watch("sandwichRule.mode");
+    const currentStatus = useWatch({ control: form.control, name: "status" });
+    const sandwichMode = useWatch({ control: form.control, name: "sandwichRule.mode" });
+    const watchedLeaveTypeConfigs = useWatch({ control: form.control, name: "leaveTypeConfigs" });
+    const clAllowAdvance = useWatch({ control: form.control, name: "leaveTypeConfigs.CL.allowAdvanceFromFutureMonths" });
+    const clCarryForward = useWatch({ control: form.control, name: "leaveTypeConfigs.CL.carryForwardEnabled" });
+    const elCarryForward = useWatch({ control: form.control, name: "leaveTypeConfigs.EL.carryForwardEnabled" });
 
     return (
         <Dialog open={open} onOpenChange={(v) => !isSubmitting && onOpenChange(v)}>
@@ -662,7 +666,7 @@ export function LeaveRulePolicyDialog({
                             <div className="space-y-3">
                                 {LEAVE_TYPE_KEYS.map((key) => {
                                     const meta = LEAVE_TYPE_METADATA[key];
-                                    const isEnabled = form.watch(`leaveTypeConfigs.${key}.enabled`);
+                                    const isEnabled = watchedLeaveTypeConfigs?.[key]?.enabled;
 
                                     return (
                                         <Card
@@ -931,7 +935,7 @@ export function LeaveRulePolicyDialog({
                                         />
                                     </div>
 
-                                    {form.watch("leaveTypeConfigs.CL.allowAdvanceFromFutureMonths") && (
+                                    {clAllowAdvance && (
                                         <div className="pt-2 border-t border-border/40">
                                             <FormField
                                                 control={form.control}
@@ -990,7 +994,7 @@ export function LeaveRulePolicyDialog({
                                         />
                                     </div>
 
-                                    {form.watch("leaveTypeConfigs.CL.carryForwardEnabled") && (
+                                    {clCarryForward && (
                                         <div className="pt-2 border-t border-border/40">
                                             <FormField
                                                 control={form.control}
@@ -1049,7 +1053,7 @@ export function LeaveRulePolicyDialog({
                                         />
                                     </div>
 
-                                    {form.watch("leaveTypeConfigs.EL.carryForwardEnabled") && (
+                                    {elCarryForward && (
                                         <div className="pt-2 border-t border-border/40 grid grid-cols-2 gap-3">
                                             <FormField
                                                 control={form.control}

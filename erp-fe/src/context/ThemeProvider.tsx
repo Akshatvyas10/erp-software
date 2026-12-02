@@ -1,23 +1,16 @@
-import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
-import { ROYAL_THEMES, type RoyalTheme } from '@/lib/royalThemes';
+import React, { useEffect, useState, useMemo } from 'react';
+import { ROYAL_THEMES } from '@/lib/royalThemes';
 import { useQuery } from '@tanstack/react-query';
 import { getSchoolConfig } from '@/features/school-config/api/schoolConfigApi';
 import { useThemeMode } from '@/store/hooks';
-
-interface ThemeContextType {
-  activeTheme: RoyalTheme;
-  themeId: string;
-  setTheme: (id: string) => void;
-  availableThemes: RoyalTheme[];
-}
-
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+import { ThemeContext } from './themeContext';
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isDark } = useThemeMode();
-  const [themeId, setThemeId] = useState<string>(() => {
+  const [localThemeId, setLocalThemeId] = useState<string>(() => {
     return localStorage.getItem('erp_active_theme') || 'royal-purple';
   });
+  const [userSelectedThemeId, setUserSelectedThemeId] = useState<string | null>(null);
 
   // Query server schoolConfig to sync persisted active theme
   const { data: config } = useQuery({
@@ -26,9 +19,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     staleTime: 5 * 60 * 1000,
   });
 
+  const themeId = userSelectedThemeId ?? config?.activeTheme ?? localThemeId;
+
   useEffect(() => {
-    if (config?.activeTheme && config.activeTheme !== themeId) {
-      setThemeId(config.activeTheme);
+    if (config?.activeTheme) {
       localStorage.setItem('erp_active_theme', config.activeTheme);
     }
   }, [config?.activeTheme]);
@@ -60,7 +54,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [activeTheme, isDark]);
 
   const setTheme = (newId: string) => {
-    setThemeId(newId);
+    setUserSelectedThemeId(newId);
+    setLocalThemeId(newId);
     localStorage.setItem('erp_active_theme', newId);
   };
 
@@ -69,14 +64,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {children}
     </ThemeContext.Provider>
   );
-};
-
-export const useRoyalTheme = (): ThemeContextType => {
-  const context = useContext(ThemeContext);
-  if (!context) {
-    throw new Error('useRoyalTheme must be used within a ThemeProvider');
-  }
-  return context;
 };
 
 export default ThemeProvider;

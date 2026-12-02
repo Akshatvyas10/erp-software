@@ -145,6 +145,12 @@ const Student = sequelize.define(
     },
     {
         tableName: 'students',
+        indexes: [
+            { fields: ['status'] },
+            { fields: ['guardian_email'] },
+            { fields: ['guardian_phone'] },
+            { fields: ['grade', 'section'] },
+        ],
         // paranoid: true is inherited from sequelize.define defaults in database.js
     }
 );

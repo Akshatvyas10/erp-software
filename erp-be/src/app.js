@@ -67,11 +67,25 @@ app.use(
 );
 
 // ─── Body parsing ────────────────────────────────────────────────────────────
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({
+    limit: '10kb',
+    verify: (req, _res, buf) => {
+        // Preserve untouched raw payload buffer for cryptographic webhook HMAC verification
+        if (req.originalUrl?.includes('/online/webhook')) {
+            req.rawBody = buf;
+        }
+    },
+}));
 app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 app.use(cookieParser());
 app.use(compression());
-app.use(xssSanitizer);
+app.use((req, res, next) => {
+    // Do not mutate webhook body before signature verification
+    if (req.originalUrl?.includes('/online/webhook')) {
+        return next();
+    }
+    return xssSanitizer(req, res, next);
+});
 
 // ─── Logging ─────────────────────────────────────────────────────────────────
 if (process.env.NODE_ENV !== 'test') {

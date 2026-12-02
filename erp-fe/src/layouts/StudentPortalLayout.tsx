@@ -1,11 +1,13 @@
 import { Outlet, NavLink, useNavigate } from "react-router-dom";
 import {
     LayoutDashboard,
+    LayoutGrid,
     Calendar,
     CalendarCheck,
     BookOpen,
     Award,
     Receipt,
+    IdCard,
     LogOut,
     School,
 } from "lucide-react";
@@ -22,11 +24,13 @@ interface PortalNavItem {
 
 const PORTAL_NAV: PortalNavItem[] = [
     { label: "Overview", to: "/portal", icon: LayoutDashboard },
+    { label: "Classroom", to: "/portal/classroom", icon: LayoutGrid },
     { label: "Timetable", to: "/portal/timetable", icon: Calendar },
     { label: "Attendance", to: "/portal/attendance", icon: CalendarCheck },
     { label: "Leaves", to: "/portal/leaves", icon: CalendarCheck },
     { label: "Homework", to: "/portal/homework", icon: BookOpen },
     { label: "Report Cards", to: "/portal/report-cards", icon: Award },
+    { label: "ID Card", to: "/portal/id-card", icon: IdCard },
     { label: "Fees & Receipts", to: "/portal/fees", icon: Receipt },
 ];
 
@@ -34,7 +38,7 @@ export default function StudentPortalLayout() {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
 
-    const userRec = user as Record<string, any>;
+    const userRec = user as { firstName?: string; lastName?: string } | null | undefined;
     const fullName = `${userRec?.firstName || ""} ${userRec?.lastName || ""}`.trim() || "Student";
     const initials = fullName
         .split(" ")

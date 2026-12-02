@@ -371,7 +371,7 @@ export function FirstTimeClassWizardModal({ open, onOpenChange, onSuccess }: Fir
                                                 <SelectItem value="__NONE__" className="text-xs">
                                                     -- No Incharge --
                                                 </SelectItem>
-                                                {teachers.map((t: any) => {
+                                                {(teachers as Array<{ id: string; teacherId?: string; employeeNumber?: string; account?: { firstName?: string; lastName?: string } }>).map((t) => {
                                                     const teacherName = t.account
                                                         ? `${t.account.firstName} ${t.account.lastName}`
                                                         : t.teacherId || "Teacher";

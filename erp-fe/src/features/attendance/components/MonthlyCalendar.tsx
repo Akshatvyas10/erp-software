@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 
 interface MonthlyCalendarProps {
     studentId: string;
-    attendanceRecords: any[]; // In a real app, this would be fetched from the backend based on studentId and month
+    attendanceRecords: Array<{ date: string; status: string }>;
 }
 
 export function MonthlyCalendar({ attendanceRecords = [] }: MonthlyCalendarProps) {

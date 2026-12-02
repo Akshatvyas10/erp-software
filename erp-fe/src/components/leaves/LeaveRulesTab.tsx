@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
     ShieldCheck,
     UserCheck,
@@ -313,7 +314,7 @@ export function LeaveRulesTab() {
                         <Card className="p-4 rounded-2xl border-border/60 bg-card shadow-xs flex flex-col justify-between">
                             <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Leave Without Pay</span>
-                                <Badge variant="secondary" className="font-bold text-[10px] bg-slate-500/10 text-slate-600">LWP</Badge>
+                                <Badge variant="secondary" className="font-bold text-[10px] bg-muted text-muted-foreground">LWP</Badge>
                             </div>
                             <div className="mt-3 flex items-baseline gap-1">
                                 <span className="text-3xl font-extrabold text-foreground">{Number(activeRule.leaveWithoutPayCount).toFixed(0)}</span>
@@ -357,28 +358,28 @@ export function LeaveRulesTab() {
                         </div>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full text-xs text-left border-collapse">
-                                <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground font-semibold">
-                                    <tr>
-                                        <th className="py-3 px-4">Policy Name</th>
-                                        <th className="py-3 px-4">Status</th>
-                                        <th className="py-3 px-4">Scope</th>
-                                        <th className="py-3 px-4">Quotas (CL / SL / EL / ML / LWP)</th>
-                                        <th className="py-3 px-4">Sandwich</th>
-                                        <th className="py-3 px-4">Created By</th>
-                                        <th className="py-3 px-4 text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-border/60 text-foreground">
+                            <Table className="w-full text-xs text-left border-collapse">
+                                <TableHeader className="bg-muted/40 border-b border-border/60 text-muted-foreground font-semibold">
+                                    <TableRow className="hover:bg-transparent">
+                                        <TableHead className="py-3 px-4 h-auto">Policy Name</TableHead>
+                                        <TableHead className="py-3 px-4 h-auto">Status</TableHead>
+                                        <TableHead className="py-3 px-4 h-auto">Scope</TableHead>
+                                        <TableHead className="py-3 px-4 h-auto">Quotas (CL / SL / EL / ML / LWP)</TableHead>
+                                        <TableHead className="py-3 px-4 h-auto">Sandwich</TableHead>
+                                        <TableHead className="py-3 px-4 h-auto">Created By</TableHead>
+                                        <TableHead className="py-3 px-4 text-right h-auto">Actions</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody className="divide-y divide-border/60 text-foreground">
                                     {(rulesHistory || []).map((r) => (
-                                        <tr key={r.id} className="hover:bg-muted/20 transition-colors">
-                                            <td className="py-3.5 px-4 font-semibold">
+                                        <TableRow key={r.id} className="hover:bg-muted/20 transition-colors">
+                                            <TableCell className="py-3.5 px-4 font-semibold">
                                                 <div className="flex items-center gap-2">
                                                     <span>{r.ruleName}</span>
                                                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">v{r.version || 1}</span>
                                                 </div>
-                                            </td>
-                                            <td className="py-3.5 px-4">
+                                            </TableCell>
+                                            <TableCell className="py-3.5 px-4">
                                                 {r.status === "ACTIVE" || r.isActive ? (
                                                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
                                                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
@@ -393,25 +394,25 @@ export function LeaveRulesTab() {
                                                         Inactive
                                                     </span>
                                                 )}
-                                            </td>
-                                            <td className="py-3.5 px-4">
+                                            </TableCell>
+                                            <TableCell className="py-3.5 px-4">
                                                 <Badge variant="outline" className="text-[10px]">
                                                     {r.appliesTo || "ALL"}
                                                 </Badge>
-                                            </td>
-                                            <td className="py-3.5 px-4 font-mono font-medium text-xs">
+                                            </TableCell>
+                                            <TableCell className="py-3.5 px-4 font-mono font-medium text-xs">
                                                 {Number(r.casualLeaveCount)} / {Number(r.sickLeaveCount)} / {Number(r.earnedLeaveCount)} / {Number(r.maternityLeaveCount)} / {Number(r.leaveWithoutPayCount)}
-                                            </td>
-                                            <td className="py-3.5 px-4 text-[11px] font-medium text-muted-foreground">
+                                            </TableCell>
+                                            <TableCell className="py-3.5 px-4 text-[11px] font-medium text-muted-foreground">
                                                 {r.sandwichRule?.mode || "WEEKENDS"}
-                                            </td>
-                                            <td className="py-3.5 px-4 text-muted-foreground">
+                                            </TableCell>
+                                            <TableCell className="py-3.5 px-4 text-muted-foreground">
                                                 <div className="flex flex-col">
                                                     <span className="font-semibold text-foreground">{r.createdByName || r.creator?.firstName || "Admin"}</span>
                                                     <span className="text-[10px]">{new Date(r.createdAt).toLocaleDateString()}</span>
                                                 </div>
-                                            </td>
-                                            <td className="py-3.5 px-4 text-right">
+                                            </TableCell>
+                                            <TableCell className="py-3.5 px-4 text-right">
                                                 <div className="flex items-center justify-end gap-2">
                                                     {!r.isActive && canUpdate && (
                                                         <Button
@@ -448,11 +449,11 @@ export function LeaveRulesTab() {
                                                         </Button>
                                                     )}
                                                 </div>
-                                            </td>
-                                        </tr>
+                                            </TableCell>
+                                        </TableRow>
                                     ))}
-                                </tbody>
-                            </table>
+                                </TableBody>
+                            </Table>
                         </div>
                     )}
                 </Card>

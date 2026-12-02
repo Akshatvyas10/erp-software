@@ -139,7 +139,7 @@ export const PaymentReversalsTab: React.FC = () => {
                   <TableCell className="py-2.5 text-right font-bold text-rose-600">
                     {formatMoney(r.reversedAmount)}
                   </TableCell>
-                  <TableCell className="py-2.5 text-right font-medium text-slate-700">
+                  <TableCell className="py-2.5 text-right font-medium text-foreground">
                     {Number(r.bouncePenaltyAmount) > 0 ? formatMoney(r.bouncePenaltyAmount) : '—'}
                   </TableCell>
                   <TableCell className="py-2.5 max-w-[200px] truncate text-muted-foreground">

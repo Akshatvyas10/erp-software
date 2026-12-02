@@ -35,11 +35,13 @@ const { sequelize } = require('../models');
 
         // 3. Wipe and re-assign ALL permissions to super_admin
         await sequelize.query(
-            `DELETE FROM role_permissions WHERE role_id = ${roleId}`
+            'DELETE FROM role_permissions WHERE role_id = :roleId',
+            { replacements: { roleId } }
         );
         for (const p of perms) {
             await sequelize.query(
-                `INSERT INTO role_permissions (role_id, permission_id) VALUES (${roleId}, ${p.id}) ON CONFLICT DO NOTHING`
+                'INSERT INTO role_permissions (role_id, permission_id) VALUES (:roleId, :permissionId) ON CONFLICT DO NOTHING',
+                { replacements: { roleId, permissionId: p.id } }
             );
         }
 

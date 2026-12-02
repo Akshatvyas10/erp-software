@@ -9,12 +9,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useListApplications, useListForms, useToggleFormStatus, useBulkToggleFormStatus } from '../api/admissionApi';
 import { ProcessApplicationModal } from '../components/ProcessApplicationModal';
 import { CopyLinkButton } from '../components/CopyLinkButton';
-import type { AdmissionApplication } from '../../../types/erp';
+import type { AdmissionApplication, AdmissionForm } from '../../../types/erp';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Search, AlertCircle, Plus } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 
 export function ApplicationsListPage() {
     const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -38,7 +40,7 @@ export function ApplicationsListPage() {
     const applications: AdmissionApplication[] = Array.isArray(data?.data) ? data.data : (data?.data?.applications || []);
 
     const { data: formsData, isLoading: isLoadingForms } = useListForms();
-    const forms = formsData?.data?.forms || [];
+    const forms: AdmissionForm[] = formsData?.data?.forms || [];
 
     const filteredApplications = applications.filter(app => {
         if (!searchTerm) return true;
@@ -56,8 +58,8 @@ export function ApplicationsListPage() {
                 toast.success('Form status updated');
                 setSelectedFormIds(prev => prev.filter(id => id !== formId));
             },
-            onError: (err: any) => {
-                toast.error(err.response?.data?.message || 'Failed to update form status');
+            onError: (err: unknown) => {
+                toast.error(getApiErrorMessage(err, 'Failed to update form status'));
             }
         });
     };
@@ -69,8 +71,8 @@ export function ApplicationsListPage() {
                 toast.success(`Forms ${isActive ? 'activated' : 'deactivated'} successfully`);
                 setSelectedFormIds([]);
             },
-            onError: (err: any) => {
-                toast.error(err.response?.data?.message || 'Failed to update forms');
+            onError: (err: unknown) => {
+                toast.error(getApiErrorMessage(err, 'Failed to update forms'));
             }
         });
     };
@@ -85,7 +87,7 @@ export function ApplicationsListPage() {
 
     const handleSelectAllForms = (checked: boolean) => {
         if (checked) {
-            setSelectedFormIds(forms.map((f: any) => f.id));
+            setSelectedFormIds(forms.map((f) => f.id));
         } else {
             setSelectedFormIds([]);
         }
@@ -177,7 +179,7 @@ export function ApplicationsListPage() {
                                 <AlertCircle className="h-4 w-4" />
                                 <AlertTitle>Error</AlertTitle>
                                 <AlertDescription>
-                                    {error instanceof Error ? error.message : (error as any)?.response?.data?.message || 'Failed to load applications. Please try again.'}
+                                    {getApiErrorMessage(error, 'Failed to load applications. Please try again.')}
                                 </AlertDescription>
                             </Alert>
                         </div>
@@ -187,43 +189,43 @@ export function ApplicationsListPage() {
                         </div>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full text-sm text-left">
-                                <thead className="text-xs text-muted-foreground uppercase bg-muted/50">
-                                    <tr>
-                                        <th className="px-6 py-4 font-medium">Student Name</th>
-                                        <th className="px-6 py-4 font-medium">Class / Section</th>
-                                        <th className="px-6 py-4 font-medium">Parent Contact</th>
-                                        <th className="px-6 py-4 font-medium">Applied On</th>
-                                        <th className="px-6 py-4 font-medium">Status</th>
-                                        <th className="px-6 py-4 font-medium text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
+                            <Table>
+                                <TableHeader className="text-xs text-muted-foreground uppercase bg-muted/50">
+                                    <TableRow>
+                                        <TableHead className="px-6 py-4 font-medium">Student Name</TableHead>
+                                        <TableHead className="px-6 py-4 font-medium">Class / Section</TableHead>
+                                        <TableHead className="px-6 py-4 font-medium">Parent Contact</TableHead>
+                                        <TableHead className="px-6 py-4 font-medium">Applied On</TableHead>
+                                        <TableHead className="px-6 py-4 font-medium">Status</TableHead>
+                                        <TableHead className="px-6 py-4 font-medium text-right">Actions</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
                                     {filteredApplications.map((app) => (
-                                        <tr key={app.id} className="border-b hover:bg-muted/30 transition-colors">
-                                            <td className="px-6 py-4 font-medium">
+                                        <TableRow key={app.id} className="hover:bg-muted/30 transition-colors">
+                                            <TableCell className="px-6 py-4 font-medium">
                                                 {app.studentFirstName} {app.studentLastName}
                                                 <div className="text-xs text-muted-foreground mt-1 font-normal">
                                                     DOB: {new Date(app.dateOfBirth).toLocaleDateString()}
                                                 </div>
-                                            </td>
-                                            <td className="px-6 py-4">
+                                            </TableCell>
+                                            <TableCell className="px-6 py-4">
                                                 {app.form?.classroom?.name || 'Unknown'} - {app.form?.classroom?.section || 'N/A'}
-                                            </td>
-                                            <td className="px-6 py-4">
+                                            </TableCell>
+                                            <TableCell className="px-6 py-4">
                                                 <div className="flex flex-col gap-1">
                                                     <span className="font-medium">{app.fatherName}</span>
                                                     <span className="text-xs text-muted-foreground">{app.primaryContactNumber}</span>
                                                     <span className="text-xs text-muted-foreground">{app.parentEmail}</span>
                                                 </div>
-                                            </td>
-                                            <td className="px-6 py-4 whitespace-nowrap">
+                                            </TableCell>
+                                            <TableCell className="px-6 py-4 whitespace-nowrap">
                                                 {new Date(app.createdAt).toLocaleDateString()}
-                                            </td>
-                                            <td className="px-6 py-4">
+                                            </TableCell>
+                                            <TableCell className="px-6 py-4">
                                                 {getStatusBadge(app.status)}
-                                            </td>
-                                            <td className="px-6 py-4 text-right">
+                                            </TableCell>
+                                            <TableCell className="px-6 py-4 text-right">
                                                 {app.status === 'Pending' && (
                                                     <div className="flex justify-end gap-2">
                                                         <Button
@@ -239,11 +241,11 @@ export function ApplicationsListPage() {
                                                 {app.status !== 'Pending' && (
                                                     <Button variant="ghost" size="sm">View Details</Button>
                                                 )}
-                                            </td>
-                                        </tr>
+                                            </TableCell>
+                                        </TableRow>
                                     ))}
-                                </tbody>
-                            </table>
+                                </TableBody>
+                            </Table>
                         </div>
                     )}
                 </CardContent>
@@ -278,55 +280,55 @@ export function ApplicationsListPage() {
                                         </div>
                                     </div>
                                 )}
-                                <table className="w-full text-sm text-left">
-                                    <thead className="text-xs text-muted-foreground uppercase bg-muted/50">
-                                        <tr>
-                                            <th className="px-6 py-4 font-medium w-12">
+                                <Table>
+                                    <TableHeader className="text-xs text-muted-foreground uppercase bg-muted/50">
+                                        <TableRow>
+                                            <TableHead className="px-6 py-4 font-medium w-12">
                                                 <Checkbox 
                                                     checked={selectedFormIds.length === forms.length && forms.length > 0}
                                                     onCheckedChange={(checked) => handleSelectAllForms(!!checked)}
                                                 />
-                                            </th>
-                                            <th className="px-6 py-4 font-medium">Classroom</th>
-                                            <th className="px-6 py-4 font-medium">Created On</th>
-                                            <th className="px-6 py-4 font-medium">Expires On</th>
-                                            <th className="px-6 py-4 font-medium">Status</th>
-                                            <th className="px-6 py-4 font-medium text-right">Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {forms.map((form: any) => {
+                                            </TableHead>
+                                            <TableHead className="px-6 py-4 font-medium">Classroom</TableHead>
+                                            <TableHead className="px-6 py-4 font-medium">Created On</TableHead>
+                                            <TableHead className="px-6 py-4 font-medium">Expires On</TableHead>
+                                            <TableHead className="px-6 py-4 font-medium">Status</TableHead>
+                                            <TableHead className="px-6 py-4 font-medium text-right">Actions</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {forms.map((form) => {
                                             const isExpired = form.expiresAt ? new Date(form.expiresAt) < new Date() : false;
                                             const isActive = form.isActive && !isExpired;
                                             const publicUrl = `${window.location.origin}/public/admissions/${form.token}`;
                                             return (
-                                                <tr key={form.id} className="border-b hover:bg-muted/30 transition-colors">
-                                                    <td className="px-6 py-4">
+                                                <TableRow key={form.id} className="hover:bg-muted/30 transition-colors">
+                                                    <TableCell className="px-6 py-4">
                                                         <Checkbox 
                                                             checked={selectedFormIds.includes(form.id)}
                                                             onCheckedChange={(checked) => handleSelectForm(form.id, !!checked)}
                                                         />
-                                                    </td>
-                                                    <td className="px-6 py-4 font-medium">
+                                                    </TableCell>
+                                                    <TableCell className="px-6 py-4 font-medium">
                                                         {form.classroom?.name} {form.classroom?.section}
                                                         <div className="text-xs text-muted-foreground mt-1 font-normal">
                                                             {form.classroom?.academicYear}
                                                         </div>
-                                                    </td>
-                                                    <td className="px-6 py-4 whitespace-nowrap">
+                                                    </TableCell>
+                                                    <TableCell className="px-6 py-4 whitespace-nowrap">
                                                         {new Date(form.createdAt).toLocaleDateString()}
-                                                    </td>
-                                                    <td className="px-6 py-4 whitespace-nowrap">
+                                                    </TableCell>
+                                                    <TableCell className="px-6 py-4 whitespace-nowrap">
                                                         {form.expiresAt ? new Date(form.expiresAt).toLocaleDateString() : 'Never'}
-                                                    </td>
-                                                    <td className="px-6 py-4">
+                                                    </TableCell>
+                                                    <TableCell className="px-6 py-4">
                                                         {isActive ? (
                                                             <Badge className="bg-green-500 hover:bg-green-600">Active</Badge>
                                                         ) : (
                                                             <Badge variant="destructive">Inactive</Badge>
                                                         )}
-                                                    </td>
-                                                    <td className="px-6 py-4 flex justify-end gap-2">
+                                                    </TableCell>
+                                                    <TableCell className="px-6 py-4 flex justify-end gap-2">
                                                         <Button 
                                                             variant="outline" 
                                                             size="sm"
@@ -338,12 +340,12 @@ export function ApplicationsListPage() {
                                                         {isActive && (
                                                             <CopyLinkButton link={publicUrl} variant="outline" />
                                                         )}
-                                                    </td>
-                                                </tr>
+                                                    </TableCell>
+                                                </TableRow>
                                             );
                                         })}
-                                    </tbody>
-                                </table>
+                                    </TableBody>
+                                </Table>
                             </div>
                         )}
                     </CardContent>

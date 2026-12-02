@@ -48,12 +48,14 @@ const FeesHubPage = lazy(() => import("./pages/dashboard/FeesHubPage"));
 
 // Student / Parent Portal Pages
 const StudentDashboard = lazy(() => import("./pages/portal/StudentDashboard"));
+const StudentClassroomPortalPage = lazy(() => import("./pages/portal/StudentClassroomPortalPage"));
 const StudentTimetablePage = lazy(() => import("./pages/portal/StudentTimetablePage"));
 const StudentAttendancePage = lazy(() => import("./pages/portal/StudentAttendancePage"));
 const StudentLeavesPage = lazy(() => import("./pages/portal/StudentLeavesPage"));
 const StudentHomeworkPage = lazy(() => import("./pages/portal/StudentHomeworkPage"));
 const StudentReportCardPage = lazy(() => import("./pages/portal/StudentReportCardPage"));
 const StudentFeesPage = lazy(() => import("./pages/portal/StudentFeesPage"));
+const StudentIdCardPage = lazy(() => import("./pages/portal/StudentIdCardPage"));
 
 // Admissions & Config Lazy Pages
 const ApplicationsListPage = lazy(() =>
@@ -106,7 +108,7 @@ function App() {
         return () => {
             isMounted = false;
         };
-    }, [dispatch]);
+    }, [dispatch, token]);
 
     return (
         <BrowserRouter>
@@ -415,6 +417,14 @@ function App() {
                             }
                         />
                         <Route
+                            path="/portal/classroom"
+                            element={
+                                <Suspense fallback={<PageLoader />}>
+                                    <StudentClassroomPortalPage />
+                                </Suspense>
+                            }
+                        />
+                        <Route
                             path="/portal/timetable"
                             element={
                                 <Suspense fallback={<PageLoader />}>
@@ -459,6 +469,14 @@ function App() {
                             element={
                                 <Suspense fallback={<PageLoader />}>
                                     <StudentFeesPage />
+                                </Suspense>
+                            }
+                        />
+                        <Route
+                            path="/portal/id-card"
+                            element={
+                                <Suspense fallback={<PageLoader />}>
+                                    <StudentIdCardPage />
                                 </Suspense>
                             }
                         />

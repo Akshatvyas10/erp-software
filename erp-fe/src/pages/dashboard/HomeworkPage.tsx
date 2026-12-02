@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
 import type { Homework } from "@/types/erp";
-import { useAuth, usePermissions } from "@/store/hooks";
+import { usePermissions } from "@/store/hooks";
 import { format } from "date-fns";
 import { motion } from "framer-motion";
 import { BookOpen, Plus, Search, Calendar as CalendarIcon, Filter } from "lucide-react";
@@ -16,7 +16,6 @@ import PermissionGate from "@/components/auth/PermissionGate";
 import HomeworkFormDialog from "@/components/homework/HomeworkFormDialog";
 
 export default function HomeworkPage() {
-    const { } = useAuth();
     const { can } = usePermissions();
     const navigate = useNavigate();
 
@@ -52,7 +51,7 @@ export default function HomeworkPage() {
         switch (status) {
             case 'PUBLISHED': return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20';
             case 'DRAFT': return 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20';
-            case 'ARCHIVED': return 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-400 border-zinc-500/20';
+            case 'ARCHIVED': return 'bg-muted text-muted-foreground border-border';
             default: return 'bg-muted text-muted-foreground border-border/50';
         }
     };

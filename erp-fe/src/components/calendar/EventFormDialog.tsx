@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQuery } from '@tanstack/react-query';
@@ -125,7 +125,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
         }
     }, [event, initialDate, open, form, canManageEvents]);
 
-    const targetAudience = form.watch("targetAudience");
+    const targetAudience = useWatch({ control: form.control, name: "targetAudience" });
 
     const handleSubmit = (values: EventFormValues) => {
         // Enforce teacher constraints dynamically before submit
@@ -192,7 +192,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                                     </SelectTrigger>
                                                 </FormControl>
                                                 <SelectContent>
-                                                    {eventTypes.map((t: any) => (
+                                                    {(eventTypes as Array<{ id: string; code: string; name: string }>).map((t) => (
                                                         <SelectItem key={t.id} value={t.code}>{t.name}</SelectItem>
                                                     ))}
                                                 </SelectContent>

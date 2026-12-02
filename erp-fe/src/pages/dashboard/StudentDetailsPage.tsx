@@ -14,6 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -73,13 +74,38 @@ function getLocalISODate(date: Date) {
 }
 
 
+interface StudentAttendanceRecord {
+    attendanceDate: string;
+    status: string;
+}
+
+interface AttendanceHolidayEvent {
+    id?: string;
+    title: string;
+    start_date: string;
+    end_date: string;
+}
+
+interface StudentAttendanceResponse {
+    summary?: {
+        total: number;
+        present: number;
+        absent: number;
+        late: number;
+        halfDay: number;
+        percentage: number;
+    };
+    records?: StudentAttendanceRecord[];
+    holidays?: AttendanceHolidayEvent[];
+}
+
 function StudentAttendanceCard({ studentId }: { studentId: string }) {
     const [currentMonth, setCurrentMonth] = useState(new Date());
 
     const startDate = getLocalISODate(new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1));
     const endDate = getLocalISODate(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0));
 
-    const { data, isLoading } = useQuery({
+    const { data, isLoading } = useQuery<StudentAttendanceResponse>({
         queryKey: ["student-attendance", studentId, startDate, endDate],
         queryFn: () => api.get(`/students/${studentId}/attendance?startDate=${startDate}&endDate=${endDate}`).then(res => res.data.data),
     });
@@ -94,15 +120,15 @@ function StudentAttendanceCard({ studentId }: { studentId: string }) {
     const summary = data?.summary || { total: 0, present: 0, absent: 0, late: 0, halfDay: 0, percentage: 0 };
     const records = data?.records || [];
     const holidays = data?.holidays || [];
-    const recordMap = new Map();
-    records.forEach((r: any) => recordMap.set(r.attendanceDate, r));
+    const recordMap = new Map<string, StudentAttendanceRecord>();
+    records.forEach((r) => recordMap.set(r.attendanceDate, r));
 
     const daysInMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0).getDate();
     const startDayOfWeek = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1).getDay();
     const todayStr = getLocalISODate(new Date());
 
     const isHoliday = (dateStr: string) => {
-        return holidays.find((h: any) => {
+        return holidays.find((h) => {
             const hStart = getLocalISODate(new Date(h.start_date));
             const hEnd = getLocalISODate(new Date(h.end_date));
             return dateStr >= hStart && dateStr <= hEnd;
@@ -253,8 +279,33 @@ function StudentAttendanceCard({ studentId }: { studentId: string }) {
 // =============================================================================
 // Exam Results Component
 // =============================================================================
+interface StudentExamResultItem {
+    id: string;
+    marksObtained?: number | null;
+    isAbsent?: boolean;
+    status?: string;
+    exam?: {
+        id?: string;
+        date?: string;
+        maxMarks?: number;
+        subject?: { name?: string };
+        examSchedule?: {
+            id?: string;
+            name?: string;
+            type?: string;
+        };
+    };
+}
+
+interface GroupedExamSchedule {
+    id: string;
+    name: string;
+    type: string;
+    results: StudentExamResultItem[];
+}
+
 function StudentExamResults({ studentId }: { studentId: string }) {
-    const { data: results = [], isLoading } = useQuery({
+    const { data: results = [], isLoading } = useQuery<StudentExamResultItem[]>({
         queryKey: ["student-exams", studentId],
         queryFn: () => api.get(`/students/${studentId}/exam-results`).then(res => res.data.data.results),
     });
@@ -272,7 +323,7 @@ function StudentExamResults({ studentId }: { studentId: string }) {
         );
     }
 
-    const groupedResults = results.reduce((acc: any, curr: any) => {
+    const groupedResults = results.reduce<Record<string, GroupedExamSchedule>>((acc, curr) => {
         const scheduleId = curr.exam?.examSchedule?.id || 'unknown';
         const scheduleName = curr.exam?.examSchedule?.name || 'Unknown Schedule';
         const scheduleType = curr.exam?.examSchedule?.type || '';
@@ -289,14 +340,14 @@ function StudentExamResults({ studentId }: { studentId: string }) {
         return acc;
     }, {});
 
-    const schedules = Object.values(groupedResults) as any[];
+    const schedules = Object.values(groupedResults);
 
     return (
         <Accordion type="single" collapsible className="w-full" defaultValue={schedules[0]?.id}>
             {schedules.map((schedule) => {
                 let totalMarks = 0;
                 let obtainedMarks = 0;
-                schedule.results.forEach((r: any) => {
+                schedule.results.forEach((r) => {
                     if (!r.isAbsent && r.marksObtained != null) {
                         obtainedMarks += Number(r.marksObtained);
                         totalMarks += Number(r.exam?.maxMarks || 100);
@@ -327,30 +378,30 @@ function StudentExamResults({ studentId }: { studentId: string }) {
                         </AccordionTrigger>
                         <AccordionContent className="px-6 pb-6 pt-2">
                             <div className="overflow-x-auto custom-scrollbar border border-border/60 rounded-xl shadow-sm bg-card">
-                                <table className="w-full text-sm text-left">
-                                    <thead className="bg-muted/30">
-                                        <tr>
-                                            <th className="px-4 py-3 font-semibold text-muted-foreground border-b border-border/60">Subject</th>
-                                            <th className="px-4 py-3 font-semibold text-muted-foreground border-b border-border/60">Date</th>
-                                            <th className="px-4 py-3 font-semibold text-muted-foreground border-b border-border/60">Marks</th>
-                                            <th className="px-4 py-3 font-semibold text-muted-foreground border-b border-border/60">Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-border/50">
-                                        {schedule.results.map((r: any) => (
-                                            <tr key={r.id} className="hover:bg-muted/5 transition-colors">
-                                                <td className="px-4 py-3 font-semibold text-primary">{r.exam?.subject?.name}</td>
-                                                <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                                <Table>
+                                    <TableHeader className="bg-muted/30">
+                                        <TableRow className="hover:bg-transparent">
+                                            <TableHead className="px-4 py-3 font-semibold text-muted-foreground">Subject</TableHead>
+                                            <TableHead className="px-4 py-3 font-semibold text-muted-foreground">Date</TableHead>
+                                            <TableHead className="px-4 py-3 font-semibold text-muted-foreground">Marks</TableHead>
+                                            <TableHead className="px-4 py-3 font-semibold text-muted-foreground">Status</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody className="divide-y divide-border/50">
+                                        {schedule.results.map((r) => (
+                                            <TableRow key={r.id} className="hover:bg-muted/5 transition-colors">
+                                                <TableCell className="px-4 py-3 font-semibold text-primary">{r.exam?.subject?.name}</TableCell>
+                                                <TableCell className="px-4 py-3 whitespace-nowrap text-muted-foreground">
                                                     {r.exam?.date ? new Date(r.exam.date).toLocaleDateString("en-IN", { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}
-                                                </td>
-                                                <td className="px-4 py-3 font-mono font-medium">
+                                                </TableCell>
+                                                <TableCell className="px-4 py-3 font-mono font-medium">
                                                     {r.isAbsent ? (
                                                         <span className="text-destructive font-bold">Absent</span>
                                                     ) : (
                                                         <span>{r.marksObtained != null ? r.marksObtained : "-"} <span className="text-muted-foreground text-xs">/ {r.exam?.maxMarks}</span></span>
                                                     )}
-                                                </td>
-                                                <td className="px-4 py-3">
+                                                </TableCell>
+                                                <TableCell className="px-4 py-3">
                                                     {r.status ? (
                                                         <Badge variant="outline" className={cn(
                                                             "text-[10px] uppercase font-bold tracking-wider",
@@ -361,11 +412,11 @@ function StudentExamResults({ studentId }: { studentId: string }) {
                                                             {r.status}
                                                         </Badge>
                                                     ) : "-"}
-                                                </td>
-                                            </tr>
+                                                </TableCell>
+                                            </TableRow>
                                         ))}
-                                    </tbody>
-                                </table>
+                                    </TableBody>
+                                </Table>
                             </div>
                         </AccordionContent>
                     </AccordionItem>
@@ -589,54 +640,54 @@ function StudentAcademicHistoryTimeline({ studentId }: { studentId: string }) {
                                         {/* Final Exam Results breakdown */}
                                         {showAcademic && record.finalExamResults && record.finalExamResults.length > 0 && (
                                             <div className="overflow-x-auto border border-border/60 rounded-lg">
-                                                <table className="w-full text-xs text-left">
-                                                    <thead className="bg-muted/30 text-muted-foreground font-bold">
-                                                        <tr>
-                                                            <th className="px-3 py-2">Final Exam Subject</th>
-                                                            <th className="px-3 py-2 text-right">Marks</th>
-                                                            <th className="px-3 py-2 text-center">Grade</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody className="divide-y divide-border/40">
+                                                <Table className="w-full text-xs text-left">
+                                                    <TableHeader className="bg-muted/30 text-muted-foreground font-bold">
+                                                        <TableRow className="hover:bg-transparent">
+                                                            <TableHead className="px-3 py-2 h-auto">Final Exam Subject</TableHead>
+                                                            <TableHead className="px-3 py-2 text-right h-auto">Marks</TableHead>
+                                                            <TableHead className="px-3 py-2 text-center h-auto">Grade</TableHead>
+                                                        </TableRow>
+                                                    </TableHeader>
+                                                    <TableBody className="divide-y divide-border/40">
                                                         {record.finalExamResults.map((sub, sIdx) => (
-                                                            <tr key={sIdx} className="hover:bg-muted/10">
-                                                                <td className="px-3 py-2 font-semibold text-foreground">{sub.subjectName || "Subject"}</td>
-                                                                <td className="px-3 py-2 font-mono font-medium text-right">
+                                                            <TableRow key={sIdx} className="hover:bg-muted/10">
+                                                                <TableCell className="px-3 py-2 font-semibold text-foreground">{sub.subjectName || "Subject"}</TableCell>
+                                                                <TableCell className="px-3 py-2 font-mono font-medium text-right">
                                                                     {sub.marksObtained ?? "-"} / {sub.maxMarks ?? 100}
-                                                                </td>
-                                                                <td className="px-3 py-2 text-center">
+                                                                </TableCell>
+                                                                <TableCell className="px-3 py-2 text-center">
                                                                     <Badge variant="outline" className="text-[10px] font-bold py-0">
                                                                         {sub.grade || "N/A"}
                                                                     </Badge>
-                                                                </td>
-                                                            </tr>
+                                                                </TableCell>
+                                                            </TableRow>
                                                         ))}
-                                                    </tbody>
-                                                </table>
+                                                    </TableBody>
+                                                </Table>
                                             </div>
                                         )}
 
                                         {/* Periodical Tests / Internal Assessments breakdown */}
                                         {showAcademic && record.testBreakdown && record.testBreakdown.length > 0 && (
                                             <div className="overflow-x-auto border border-border/60 rounded-lg bg-muted/5">
-                                                <table className="w-full text-xs text-left">
-                                                    <thead className="bg-muted/20 text-muted-foreground font-semibold text-[11px]">
-                                                        <tr>
-                                                            <th className="px-3 py-1.5">Periodical / Internal Assessment</th>
-                                                            <th className="px-3 py-1.5 text-right">Score</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody className="divide-y divide-border/40">
+                                                <Table className="w-full text-xs text-left">
+                                                    <TableHeader className="bg-muted/20 text-muted-foreground font-semibold text-[11px]">
+                                                        <TableRow className="hover:bg-transparent">
+                                                            <TableHead className="px-3 py-1.5 h-auto">Periodical / Internal Assessment</TableHead>
+                                                            <TableHead className="px-3 py-1.5 text-right h-auto">Score</TableHead>
+                                                        </TableRow>
+                                                    </TableHeader>
+                                                    <TableBody className="divide-y divide-border/40">
                                                         {record.testBreakdown.map((t, tIdx) => (
-                                                            <tr key={tIdx} className="hover:bg-muted/10">
-                                                                <td className="px-3 py-1.5 text-foreground">{t.testName || "Assessment"}</td>
-                                                                <td className="px-3 py-1.5 font-mono text-right text-muted-foreground">
+                                                            <TableRow key={tIdx} className="hover:bg-muted/10">
+                                                                <TableCell className="px-3 py-1.5 text-foreground">{t.testName || "Assessment"}</TableCell>
+                                                                <TableCell className="px-3 py-1.5 font-mono text-right text-muted-foreground">
                                                                     {t.marksObtained ?? "-"} / {t.maxMarks ?? 100}
-                                                                </td>
-                                                            </tr>
+                                                                </TableCell>
+                                                            </TableRow>
                                                         ))}
-                                                    </tbody>
-                                                </table>
+                                                    </TableBody>
+                                                </Table>
                                             </div>
                                         )}
                                     </div>
@@ -805,7 +856,7 @@ export default function StudentDetailsPage() {
                                 >
                                     {student.status}
                                 </Badge>
-                                {classroom && ((classroom as any).monitorMaleId === student.id || (classroom as any).monitorFemaleId === student.id) && (
+                                {classroom && (classroom.monitorMaleId === student.id || classroom.monitorFemaleId === student.id) && (
                                     <Badge variant="outline" className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-lg bg-yellow-500/10 text-yellow-700 dark:text-yellow-500 border-yellow-500/20">
                                         Monitor
                                     </Badge>
@@ -828,6 +879,12 @@ export default function StudentDetailsPage() {
                                     <Mail className="h-3 w-3" />
                                     {account.email}
                                 </span>
+                                {account.phone && (
+                                    <span className="text-xs text-muted-foreground font-semibold flex items-center gap-1">
+                                        <Phone className="h-3 w-3" />
+                                        {account.phone}
+                                    </span>
+                                )}
                                 {student.gender && (
                                     <span className="text-xs text-muted-foreground font-semibold">
                                         {student.gender}
@@ -874,9 +931,23 @@ export default function StudentDetailsPage() {
                                     ? `${classroom.name} – ${classroom.section} (${classroom.academicYear})`
                                     : undefined}
                             />
-                            <DetailRow icon={Users} label="Section" value={student.section} />
-                            <DetailRow icon={GraduationCap} label="Grade" value={student.grade} />
-                            <DetailRow icon={Hash} label="Student ID" value={student.studentId} mono />
+                            <DetailRow icon={Users} label="Class Teacher"
+                                value={classroom?.classTeacher?.account
+                                    ? `${classroom.classTeacher.account.firstName} ${classroom.classTeacher.account.lastName}`
+                                    : "Not Assigned"}
+                            />
+                            <DetailRow icon={School} label="Room & Block"
+                                value={classroom?.roomNumber
+                                    ? `Room ${classroom.roomNumber} ${classroom?.buildingBlock ? `(${classroom.buildingBlock})` : ""}`
+                                    : undefined}
+                            />
+                            <DetailRow icon={Users} label="Section" value={student.section || classroom?.section} />
+                            <DetailRow icon={GraduationCap} label="Grade / Standard" value={student.grade || classroom?.name} />
+                            <DetailRow icon={Hash} label="Student Internal ID" value={student.studentId} mono />
+                            <DetailRow icon={Hash} label="Admission Number" value={student.admissionNumber} mono />
+                            {student.enrollmentNumber && (
+                                <DetailRow icon={Hash} label="Enrollment Number" value={student.enrollmentNumber} mono />
+                            )}
                             {student.previousSchoolDetails && (
                                 <DetailRow icon={BookOpen} label="Previous School" value={student.previousSchoolDetails} />
                             )}

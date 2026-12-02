@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+import type { DocumentTemplateItem } from "@/features/school-config/api/documentTemplateApi";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,7 +102,7 @@ export default function StudentDirectory() {
     const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
     const [idCardDialogOpen, setIdCardDialogOpen] = useState(false);
     const [generatedIdCardPayload, setGeneratedIdCardPayload] = useState<{
-        template: any;
+        template: DocumentTemplateItem | null;
         cards: StudentCardItem[];
     }>({ template: null, cards: [] });
 
@@ -125,8 +127,8 @@ export default function StudentDirectory() {
             });
             setIdCardDialogOpen(true);
             toast.success(`Loaded ${res.total} Student ID Card${res.total > 1 ? "s" : ""}!`, { id: "student-id-gen" });
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to generate student ID cards", { id: "student-id-gen" });
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, "Failed to generate student ID cards"), { id: "student-id-gen" });
         }
     };
 
@@ -151,8 +153,8 @@ export default function StudentDirectory() {
             qc.invalidateQueries({ queryKey: ["students"] });
             setDeleteId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to remove student");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to remove student"));
         },
     });
 

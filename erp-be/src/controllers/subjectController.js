@@ -1,87 +1,55 @@
-import db from '../models/index.js';
-const { Subject } = db;
-import { success, error } from '../utils/apiResponse.js';
+'use strict';
 
-// ── GET /api/subjects ────────────────────────────────────────────────────────
-const getAllSubjects = async (req, res, next) => {
+import * as subjectService from '../services/subject.service.js';
+import { success } from '../utils/apiResponse.js';
+import { getIsolationContext } from '../utils/tenantScope.js';
+
+export const getAllSubjects = async (req, res, next) => {
     try {
-        const subjects = await Subject.findAll({
-            order: [['name', 'ASC']]
-        });
+        const { tenantId } = getIsolationContext(req);
+        const subjects = await subjectService.getAllSubjects({ tenantId });
         return success(res, { subjects });
-    } catch (err) { next(err); }
+    } catch (err) {
+        next(err);
+    }
 };
 
-// ── GET /api/subjects/:id ────────────────────────────────────────────────────
-const getSubjectById = async (req, res, next) => {
+export const getSubjectById = async (req, res, next) => {
     try {
-        const subject = await Subject.findByPk(req.params.id);
-        if (!subject) return error(res, 'Subject not found', 404);
+        const { tenantId } = getIsolationContext(req);
+        const subject = await subjectService.getSubjectById(req.params.id, { tenantId });
         return success(res, { subject });
-    } catch (err) { next(err); }
+    } catch (err) {
+        next(err);
+    }
 };
 
-// ── POST /api/subjects ───────────────────────────────────────────────────────
-const createSubject = async (req, res, next) => {
+export const createSubject = async (req, res, next) => {
     try {
-        let { code, name, type, description, isActive } = req.body;
-
-        if (!code) {
-            const prefix = name.replace(/[^A-Za-z]/g, '').substring(0, 3).toUpperCase() || 'SUB';
-            let random = Math.floor(100 + Math.random() * 900);
-            code = `${prefix}${random}`;
-            
-            // Ensure unique code
-            while (await Subject.findOne({ where: { code } })) {
-                random = Math.floor(100 + Math.random() * 900);
-                code = `${prefix}${random}`;
-            }
-        }
-
-        const existing = await Subject.findOne({ where: { code } });
-        if (existing) return error(res, 'Subject code already exists', 409);
-
-        const subject = await Subject.create({
-            code, name, type, description, isActive
-        });
-
+        const { tenantId } = getIsolationContext(req);
+        const subject = await subjectService.createSubject(req.body, { tenantId });
         return success(res, { subject }, 'Subject created', 201);
-    } catch (err) { next(err); }
+    } catch (err) {
+        next(err);
+    }
 };
 
-// ── PUT /api/subjects/:id ────────────────────────────────────────────────────
-const updateSubject = async (req, res, next) => {
+export const updateSubject = async (req, res, next) => {
     try {
-        const subject = await Subject.findByPk(req.params.id);
-        if (!subject) return error(res, 'Subject not found', 404);
-
-        const { code, name, type, description, isActive } = req.body;
-        
-        if (code && code !== subject.code) {
-            const existing = await Subject.findOne({ where: { code } });
-            if (existing) return error(res, 'Subject code already exists', 409);
-        }
-
-        await subject.update({ code, name, type, description, isActive });
+        const { tenantId } = getIsolationContext(req);
+        const subject = await subjectService.updateSubject(req.params.id, req.body, { tenantId });
         return success(res, { subject }, 'Subject updated');
-    } catch (err) { next(err); }
+    } catch (err) {
+        next(err);
+    }
 };
 
-// ── DELETE /api/subjects/:id ─────────────────────────────────────────────────
-const deleteSubject = async (req, res, next) => {
+export const deleteSubject = async (req, res, next) => {
     try {
-        const subject = await Subject.findByPk(req.params.id);
-        if (!subject) return error(res, 'Subject not found', 404);
-        
-        await subject.destroy();
+        const { tenantId } = getIsolationContext(req);
+        await subjectService.deleteSubject(req.params.id, { tenantId });
         return success(res, null, 'Subject deleted');
-    } catch (err) { next(err); }
-};
-
-export {
-    getAllSubjects,
-    getSubjectById,
-    createSubject,
-    updateSubject,
-    deleteSubject,
+    } catch (err) {
+        next(err);
+    }
 };

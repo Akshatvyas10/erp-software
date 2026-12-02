@@ -20,10 +20,11 @@ const validateZod = (schemas) => {
             }
             next();
         } catch (err) {
-            // Check if error is from Zod
+            // Check if error is from Zod (supports Zod v3 err.errors and Zod v4 err.issues)
             if (err.name === 'ZodError') {
-                const formattedErrors = err.errors.map(e => ({
-                    field: e.path.join('.'),
+                const issues = err.issues || err.errors || [];
+                const formattedErrors = issues.map(e => ({
+                    field: Array.isArray(e.path) ? e.path.join('.') : String(e.path || ''),
                     message: e.message
                 }));
                 return error(res, 'Validation failed', 422, formattedErrors);

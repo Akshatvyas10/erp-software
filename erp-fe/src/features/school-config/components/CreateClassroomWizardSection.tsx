@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
     Plus, School, Calendar, Users, DoorOpen, Building,
@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,8 +72,13 @@ export function CreateClassroomWizardSection() {
     const [quickBlockCode, setQuickBlockCode] = useState("");
 
     // Evaluation Schedules (Date pickers for tests & exams populated from rules)
-    const [testDates, setTestDates] = useState<{ title: string; startDate: string; endDate?: string }[]>([]);
-    const [examDates, setExamDates] = useState<{ title: string; startDate: string; endDate: string }[]>([]);
+    type TestScheduleItem = { title: string; startDate: string; endDate?: string };
+    type ExamScheduleItem = { title: string; startDate: string; endDate: string };
+    const [scheduleOverride, setScheduleOverride] = useState<{
+        key: string;
+        testDates: TestScheduleItem[];
+        examDates: ExamScheduleItem[];
+    } | null>(null);
 
     // Fetch existing classrooms
     const { data: classrooms = [], isLoading: isLoadingClassrooms } = useQuery({
@@ -120,54 +126,77 @@ export function CreateClassroomWizardSection() {
         enabled: !!departmentId,
     });
 
-    // When department changes, sync evaluation schedule slots
-    useEffect(() => {
+    const defaultSchedule = useMemo(() => {
         const rule: TestExamConfig | undefined = departmentRules[0];
-        if (rule) {
-            const currentYear = new Date().getFullYear();
-            const testsCount = rule.totalTestsPerYear || 6;
-            const newTests = Array.from({ length: testsCount }, (_, i) => {
-                const month = Math.min(4 + i, 12);
-                const monthStr = month < 10 ? `0${month}` : `${month}`;
-                const title = rule.testTemplates?.[i]?.name || `Unit Test ${i + 1}`;
-                return {
-                    title,
-                    startDate: `${currentYear}-${monthStr}-15`,
-                    endDate: `${currentYear}-${monthStr}-16`,
-                };
-            });
-            setTestDates(newTests);
-
-            const examsCount = rule.totalExamsPerYear || 3;
-            const newExams = Array.from({ length: examsCount }, (_, i) => {
-                let examTitle = rule.examTemplates?.[i]?.name;
-                if (!examTitle) {
-                    if (examsCount === 1) examTitle = "Annual Final Examination";
-                    else if (examsCount === 2) examTitle = i === 0 ? "Mid-Term Examination" : "Annual Final Examination";
-                    else if (examsCount === 3) examTitle = i === 0 ? "Quarterly Examination" : i === 1 ? "Half-Yearly Examination" : "Annual Final Examination";
-                    else examTitle = `Examination ${i + 1}`;
-                }
-
-                let month = 9;
-                if (examsCount === 1) month = 3;
-                else if (examsCount === 2) month = i === 0 ? 10 : 3;
-                else if (examsCount === 3) month = i === 0 ? 8 : i === 1 ? 11 : 3;
-                else if (examsCount === 4) month = i === 0 ? 7 : i === 1 ? 10 : i === 2 ? 1 : 3;
-
-                const targetYear = month <= 4 ? currentYear + 1 : currentYear;
-                const monthStr = month < 10 ? `0${month}` : `${month}`;
-                return {
-                    title: examTitle,
-                    startDate: `${targetYear}-${monthStr}-10`,
-                    endDate: `${targetYear}-${monthStr}-16`,
-                };
-            });
-            setExamDates(newExams);
-        } else {
-            setTestDates([]);
-            setExamDates([]);
+        if (!rule) {
+            return {
+                testDates: [] as TestScheduleItem[],
+                examDates: [] as ExamScheduleItem[],
+            };
         }
-    }, [departmentRules, departmentId]);
+
+        const currentYear = new Date().getFullYear();
+        const testsCount = rule.totalTestsPerYear || 6;
+        const newTests: TestScheduleItem[] = Array.from({ length: testsCount }, (_, i) => {
+            const month = Math.min(4 + i, 12);
+            const monthStr = month < 10 ? `0${month}` : `${month}`;
+            const title = rule.testTemplates?.[i]?.name || `Unit Test ${i + 1}`;
+            return {
+                title,
+                startDate: `${currentYear}-${monthStr}-15`,
+                endDate: `${currentYear}-${monthStr}-16`,
+            };
+        });
+
+        const examsCount = rule.totalExamsPerYear || 3;
+        const newExams: ExamScheduleItem[] = Array.from({ length: examsCount }, (_, i) => {
+            let examTitle = rule.examTemplates?.[i]?.name;
+            if (!examTitle) {
+                if (examsCount === 1) examTitle = "Annual Final Examination";
+                else if (examsCount === 2) examTitle = i === 0 ? "Mid-Term Examination" : "Annual Final Examination";
+                else if (examsCount === 3) examTitle = i === 0 ? "Quarterly Examination" : i === 1 ? "Half-Yearly Examination" : "Annual Final Examination";
+                else examTitle = `Examination ${i + 1}`;
+            }
+
+            let month = 9;
+            if (examsCount === 1) month = 3;
+            else if (examsCount === 2) month = i === 0 ? 10 : 3;
+            else if (examsCount === 3) month = i === 0 ? 8 : i === 1 ? 11 : 3;
+            else if (examsCount === 4) month = i === 0 ? 7 : i === 1 ? 10 : i === 2 ? 1 : 3;
+
+            const targetYear = month <= 4 ? currentYear + 1 : currentYear;
+            const monthStr = month < 10 ? `0${month}` : `${month}`;
+            return {
+                title: examTitle,
+                startDate: `${targetYear}-${monthStr}-10`,
+                endDate: `${targetYear}-${monthStr}-16`,
+            };
+        });
+
+        return { testDates: newTests, examDates: newExams };
+    }, [departmentRules]);
+
+    const scheduleKey = `${departmentId}__${departmentRules[0]?.id ?? "none"}`;
+    const testDates = scheduleOverride?.key === scheduleKey ? scheduleOverride.testDates : defaultSchedule.testDates;
+    const examDates = scheduleOverride?.key === scheduleKey ? scheduleOverride.examDates : defaultSchedule.examDates;
+    const setTestDates = (
+        updater: TestScheduleItem[] | ((prev: TestScheduleItem[]) => TestScheduleItem[])
+    ) => {
+        setScheduleOverride((prev) => {
+            const current = prev?.key === scheduleKey ? prev : { key: scheduleKey, ...defaultSchedule };
+            const nextTests = typeof updater === "function" ? updater(current.testDates) : updater;
+            return { ...current, key: scheduleKey, testDates: nextTests };
+        });
+    };
+    const setExamDates = (
+        updater: ExamScheduleItem[] | ((prev: ExamScheduleItem[]) => ExamScheduleItem[])
+    ) => {
+        setScheduleOverride((prev) => {
+            const current = prev?.key === scheduleKey ? prev : { key: scheduleKey, ...defaultSchedule };
+            const nextExams = typeof updater === "function" ? updater(current.examDates) : updater;
+            return { ...current, key: scheduleKey, examDates: nextExams };
+        });
+    };
 
     // Quick Block Mutation
     const quickBlockMutation = useMutation({
@@ -186,8 +215,8 @@ export function CreateClassroomWizardSection() {
             setQuickBlockName("");
             setQuickBlockCode("");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to create block");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create block"));
         }
     });
 
@@ -221,8 +250,8 @@ export function CreateClassroomWizardSection() {
             toast.success(`Classroom created! ${data.eventsCreatedCount || 0} class-specific calendar events scheduled.`);
             setIsWizardOpen(false);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to configure classroom");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to configure classroom"));
         }
     });
 
@@ -491,7 +520,7 @@ export function CreateClassroomWizardSection() {
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="">-- Unassigned --</SelectItem>
-                                    {teachers.map((t: any) => (
+                                    {(teachers as Array<{ id: string; teacherId?: string; account?: { firstName?: string; lastName?: string } }>).map((t) => (
                                         <SelectItem key={t.id} value={t.id}>
                                             {t.account?.firstName} {t.account?.lastName} ({t.teacherId || "Teacher"})
                                         </SelectItem>

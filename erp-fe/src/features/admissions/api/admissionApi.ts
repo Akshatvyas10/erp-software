@@ -1,5 +1,6 @@
 import api from '@/lib/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import type { CustomFieldDefinition } from '@/types/erp';
 
 export const admissionService = {
     // ─── Public Endpoints ──────────────────────────────────────────────────
@@ -9,19 +10,19 @@ export const admissionService = {
         return response.data;
     },
 
-    submitApplication: async (token: string, data: any) => {
+    submitApplication: async (token: string, data: FormData | Record<string, unknown>) => {
         const response = await api.post(`/admissions/public/${token}`, data);
         return response.data;
     },
 
     // ─── Protected Endpoints (Admin/Staff) ─────────────────────────────────
     
-    generateForm: async (data: { classroomId: string; customFields?: any[]; expiresAt?: string }) => {
+    generateForm: async (data: { classroomId: string; customFields?: CustomFieldDefinition[]; expiresAt?: string }) => {
         const response = await api.post('/admissions/generate', data);
         return response.data;
     },
 
-    listApplications: async (params?: any) => {
+    listApplications: async (params?: Record<string, string | number | boolean | undefined>) => {
         const response = await api.get('/admissions/', { params });
         return response.data;
     },
@@ -66,7 +67,7 @@ export const useGetPublicForm = (token: string, enabled = true) => {
 
 export const useSubmitApplication = () => {
     return useMutation({
-        mutationFn: (params: { token: string; data: any }) => 
+        mutationFn: (params: { token: string; data: FormData | Record<string, unknown> }) => 
             admissionService.submitApplication(params.token, params.data),
     });
 };
@@ -81,7 +82,7 @@ export const useGenerateForm = () => {
     });
 };
 
-export const useListApplications = (params?: any) => {
+export const useListApplications = (params?: Record<string, string | number | boolean | undefined>) => {
     return useQuery({
         queryKey: ['admissionApplications', params],
         queryFn: () => admissionService.listApplications(params),

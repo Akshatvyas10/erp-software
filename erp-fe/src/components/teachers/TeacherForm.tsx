@@ -1,5 +1,5 @@
 import { useState, useRef, type ChangeEvent } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { format } from "date-fns";
@@ -21,7 +21,7 @@ import api from "@/lib/api";
 import { useGet } from "@/hooks/useApi";
 import CreateSubjectDialog from "@/components/shared/CreateSubjectDialog";
 
-export const teacherSchema = z.object({
+const teacherSchema = z.object({
     // Account / Basic
     userId: z.string().optional().or(z.literal('')),
     email: z.string().min(1, "Email is required").email("Invalid email address"),
@@ -209,7 +209,7 @@ export function TeacherForm({
         }
     };
 
-    const inputCls = "h-9 bg-zinc-100 dark:bg-zinc-900/50 border border-border/50 focus-visible:ring-1 focus-visible:ring-purple-500/50";
+    const inputCls = "h-9 bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring";
     const labelCls = "text-[11px] font-semibold tracking-wide text-foreground/80";
 
     const validateStep = async (stepIdx: number): Promise<boolean> => {
@@ -270,9 +270,13 @@ export function TeacherForm({
     };
 
     const activeStep = STEPS[currentStepIndex];
+    const [watchedFirstName, watchedLastName, watchedEmployeeNumber] = useWatch({
+        control: form.control,
+        name: ['firstName', 'lastName', 'employeeNumber'],
+    });
 
     return (
-        <div className="flex flex-col h-[78vh] max-h-[800px] bg-background dark:bg-zinc-950 overflow-hidden">
+        <div className="flex flex-col h-[78vh] max-h-[800px] bg-background overflow-hidden">
             {/* Header Identity Badge (Fixed Top) */}
             <div className="px-6 py-4 bg-gradient-to-r from-purple-500/10 via-indigo-500/5 to-transparent border-b border-border/60 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3.5">
@@ -280,7 +284,7 @@ export function TeacherForm({
                         <Avatar className="h-12 w-12 rounded-xl ring-2 ring-purple-500/30 shadow-sm border border-border">
                             <AvatarImage src={photoPreview} className="object-cover" />
                             <AvatarFallback className="rounded-xl bg-purple-600/15 text-purple-700 dark:text-purple-300 font-bold text-sm">
-                                {form.watch('firstName')?.[0] || 'T'}{form.watch('lastName')?.[0] || ''}
+                                {watchedFirstName?.[0] || 'T'}{watchedLastName?.[0] || ''}
                             </AvatarFallback>
                         </Avatar>
                         <div className="absolute inset-0 bg-black/40 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
@@ -297,14 +301,14 @@ export function TeacherForm({
                     <div>
                         <div className="flex items-center gap-2">
                             <h2 className="text-base font-bold text-foreground">
-                                {form.watch('firstName') ? `${form.watch('firstName')} ${form.watch('lastName')}` : (isEditMode ? 'Edit Faculty Profile' : 'New Faculty Onboarding')}
+                                {watchedFirstName ? `${watchedFirstName} ${watchedLastName}` : (isEditMode ? 'Edit Faculty Profile' : 'New Faculty Onboarding')}
                             </h2>
                             <Badge variant="outline" className="text-[10px] uppercase font-semibold text-purple-600 border-purple-500/30 bg-purple-500/10">
                                 {isEditMode ? 'Active Teacher' : 'Auto ID Generated'}
                             </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            {isEditMode ? (form.watch('employeeNumber') || 'Faculty Profile') : 'Step-by-step onboarding wizard with instant validation'}
+                            {isEditMode ? (watchedEmployeeNumber || 'Faculty Profile') : 'Step-by-step onboarding wizard with instant validation'}
                         </p>
                     </div>
                 </div>
@@ -459,7 +463,7 @@ export function TeacherForm({
                                                         <Button
                                                             type="button"
                                                             variant="outline"
-                                                            className={cn("w-full h-9 pl-3 text-left font-normal border border-border/50 bg-zinc-100 dark:bg-zinc-900/50", !field.value && "text-muted-foreground")}
+                                                            className={cn("w-full h-9 pl-3 text-left font-normal border border-border/60 bg-muted/50", !field.value && "text-muted-foreground")}
                                                         >
                                                             {field.value && !isNaN(new Date(field.value).getTime()) ? format(new Date(field.value), "PP") : <span>Pick DOB</span>}
                                                             <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
@@ -489,9 +493,9 @@ export function TeacherForm({
                                             <FormControl>
                                                 <div className="relative">
                                                     <Input type={showPw ? "text" : "password"} placeholder="••••••••" className={`${inputCls} pr-9`} {...field} />
-                                                    <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                                                    <Button type="button" variant="ghost" size="icon-xs" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(v => !v)} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground hover:bg-transparent">
                                                         {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                                                    </button>
+                                                    </Button>
                                                 </div>
                                             </FormControl>
                                             <FormMessage className="text-[11px]" />
@@ -560,7 +564,7 @@ export function TeacherForm({
                                                         <Button
                                                             type="button"
                                                             variant="outline"
-                                                            className={cn("w-full h-9 pl-3 text-left font-normal border border-border/50 bg-zinc-100 dark:bg-zinc-900/50", !field.value && "text-muted-foreground")}
+                                                            className={cn("w-full h-9 pl-3 text-left font-normal border border-border/60 bg-muted/50", !field.value && "text-muted-foreground")}
                                                         >
                                                             {field.value && !isNaN(new Date(field.value).getTime()) ? format(new Date(field.value), "PPP") : <span>Pick joining date</span>}
                                                             <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
@@ -595,7 +599,7 @@ export function TeacherForm({
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger className="h-9 bg-zinc-100 dark:bg-zinc-900/50 border border-border/50 flex-1">
+                                            <SelectTrigger className="h-9 bg-muted/50 border border-border/60 flex-1">
                                                 <SelectValue placeholder="Add subjects..." />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -747,14 +751,14 @@ export function TeacherForm({
                                     <FormField control={form.control} name="currentAddress" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className={labelCls}>Current Residential Address</FormLabel>
-                                            <FormControl><Textarea placeholder="Flat/House, Street, Area, City, PIN" className="bg-zinc-100 dark:bg-zinc-900/50 border border-border/50 min-h-[75px]" {...field} /></FormControl>
+                                            <FormControl><Textarea placeholder="Flat/House, Street, Area, City, PIN" className="bg-muted/50 border border-border/60 min-h-[75px]" {...field} /></FormControl>
                                             <FormMessage className="text-[11px]" />
                                         </FormItem>
                                     )} />
                                     <FormField control={form.control} name="permanentAddress" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className={labelCls}>Permanent Address</FormLabel>
-                                            <FormControl><Textarea placeholder="Permanent address / hometown" className="bg-zinc-100 dark:bg-zinc-900/50 border border-border/50 min-h-[75px]" {...field} /></FormControl>
+                                            <FormControl><Textarea placeholder="Permanent address / hometown" className="bg-muted/50 border border-border/60 min-h-[75px]" {...field} /></FormControl>
                                             <FormMessage className="text-[11px]" />
                                         </FormItem>
                                     )} />
@@ -786,7 +790,7 @@ export function TeacherForm({
             </Form>
 
             {/* Footer with Stepper Controls */}
-            <div className="px-6 py-4 bg-muted/30 dark:bg-zinc-900/40 border-t border-border flex items-center justify-between shrink-0">
+            <div className="px-6 py-4 bg-muted/30 border-t border-border flex items-center justify-between shrink-0">
                 <div>
                     {currentStepIndex > 0 ? (
                         <Button

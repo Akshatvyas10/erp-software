@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import logger from '../utils/logger.js';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 16;
@@ -12,7 +13,7 @@ if (!SECRET) {
         throw new Error('FATAL: ENCRYPTION_SECRET is not set. Aborting to prevent data corruption.');
     }
     // Development fallback: warn loudly so it is never overlooked.
-    console.warn('[SECURITY WARNING] ENCRYPTION_SECRET is not set. Using insecure development fallback. Set this variable before deploying to production.');
+    logger.warn('[SECURITY WARNING] ENCRYPTION_SECRET is not set. Using insecure development fallback. Set this variable before deploying to production.');
 }
 const EFFECTIVE_SECRET = SECRET || 'erp-system-default-secret-key-32b-length!!';
 const KEY = crypto.scryptSync(EFFECTIVE_SECRET, 'erp_salt', 32);

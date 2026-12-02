@@ -1,22 +1,22 @@
 export const queryKeys = {
   users: {
     all: ['users'] as const,
-    list: (params?: Record<string, any>) => ['users', 'list', params] as const,
+    list: (params?: Record<string, unknown>) => ['users', 'list', params] as const,
     detail: (id: string) => ['users', 'detail', id] as const,
   },
   students: {
     all: ['students'] as const,
-    list: (params?: Record<string, any>) => ['students', 'list', params] as const,
+    list: (params?: Record<string, unknown>) => ['students', 'list', params] as const,
     detail: (id: string) => ['students', 'detail', id] as const,
   },
   teachers: {
     all: ['teachers'] as const,
-    list: (params?: Record<string, any>) => ['teachers', 'list', params] as const,
+    list: (params?: Record<string, unknown>) => ['teachers', 'list', params] as const,
     detail: (id: string) => ['teachers', 'detail', id] as const,
   },
   classrooms: {
     all: ['classrooms'] as const,
-    list: (params?: Record<string, any>) => ['classrooms', 'list', params] as const,
+    list: (params?: Record<string, unknown>) => ['classrooms', 'list', params] as const,
     detail: (id: string) => ['classrooms', 'detail', id] as const,
   },
   subjects: {

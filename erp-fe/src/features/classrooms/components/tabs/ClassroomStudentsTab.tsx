@@ -34,6 +34,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+import type { DocumentTemplateItem } from "@/features/school-config/api/documentTemplateApi";
 import { fetchAllStudents } from "@/features/classrooms/api/classroomApi";
 import type { Classroom, ClassroomEnrollment } from "@/types/erp";
 import { AssignMonitorsDialog } from "@/features/classrooms/components/directory/AssignMonitorsDialog";
@@ -87,7 +89,7 @@ export function ClassroomStudentsTab({
     // ID Card Generation States
     const [idCardDialogOpen, setIdCardDialogOpen] = useState(false);
     const [generatedIdCardPayload, setGeneratedIdCardPayload] = useState<{
-        template: any;
+        template: DocumentTemplateItem | null;
         cards: StudentCardItem[];
     }>({ template: null, cards: [] });
 
@@ -107,8 +109,8 @@ export function ClassroomStudentsTab({
             });
             setIdCardDialogOpen(true);
             toast.success(`Loaded ${res.total} ID Card${res.total > 1 ? "s" : ""}!`, { id: "id-gen" });
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to generate ID cards", { id: "id-gen" });
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, "Failed to generate ID cards"), { id: "id-gen" });
         }
     };
 
@@ -150,10 +152,8 @@ export function ClassroomStudentsTab({
             setAssignOpen(false);
             onRefresh();
         },
-        onError: (err: any) => {
-            const msg = err?.response?.data?.message;
-            const valMsg = err?.response?.data?.errors?.[0]?.msg;
-            toast.error(valMsg || msg || err?.message || "Failed to assign students");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to assign students"));
         },
     });
 

@@ -107,9 +107,9 @@ export default function Login() {
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input type={showPw ? "text" : "password"} placeholder="••••••••" className="pl-10 h-12  border-none focus-visible:ring-primary" autoComplete="current-password" {...field} />
-                  <button type="button" onClick={() => setShowPw(!showPw)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary transition-colors">
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(!showPw)} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary hover:bg-transparent">
                     {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  </Button>
                 </div>
               </FormControl>
               <FormMessage />

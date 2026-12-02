@@ -17,7 +17,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { MoreVertical, Edit, Trash2, Eye } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAuth, usePermissions } from "@/store/hooks";
 import { useEvents } from "@/hooks/useEvents";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -68,8 +70,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             toast.success("Exam schedule published! Marks entry is now enabled.");
             qc.invalidateQueries({ queryKey: ["exam-schedules", classroomId] });
         },
-        onError: (err: any) => {
-            toast.error(err?.response?.data?.message || "Failed to publish schedule");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to publish schedule"));
         }
     });
 
@@ -116,7 +118,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
     });
 
     const activeSchedule = schedules.find(s => s.id === activeScheduleId);
-    const exams = activeSchedule?.exams ?? [];
+    const exams = useMemo(() => activeSchedule?.exams ?? [], [activeSchedule]);
 
     const { data: resultsMatrix = {}, isLoading: resultsLoading } = useQuery({
         queryKey: ["exam-results", classroomId, activeScheduleId],
@@ -162,8 +164,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             setCreateScheduleOpen(false);
             setNewSchedule({ name: "", type: "MONTHLY" });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to create schedule");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create schedule"));
         }
     });
 
@@ -174,8 +176,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             qc.invalidateQueries({ queryKey: ["exam-schedules", classroomId] });
             setEditScheduleId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to update schedule");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update schedule"));
         }
     });
 
@@ -186,8 +188,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             qc.invalidateQueries({ queryKey: ["exam-schedules", classroomId] });
             setDeleteScheduleId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete schedule");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete schedule"));
         }
     });
 
@@ -209,8 +211,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             setSetSubjectOpen(false);
             setNewExam({ date: undefined, maxMarks: "100", subjectId: "" });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to schedule exam");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to schedule exam"));
         }
     });
 
@@ -221,8 +223,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             qc.invalidateQueries({ queryKey: ["exam-schedules", classroomId] });
             setEditExamId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to update exam");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update exam"));
         }
     });
 
@@ -233,8 +235,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             qc.invalidateQueries({ queryKey: ["exam-schedules", classroomId] });
             setDeleteExamId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete exam");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete exam"));
         }
     });
 
@@ -287,8 +289,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             setMarksDraft({});
             setOverallRemarksDraft({});
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to save marks");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to save marks"));
         }
     });
 
@@ -304,8 +306,8 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             qc.invalidateQueries({ queryKey: ["exam-results", classroomId] });
             qc.invalidateQueries({ queryKey: ["exam-schedules", classroomId] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to publish results");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to publish results"));
         }
     });
 
@@ -712,7 +714,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                         />
                     </div>
                     <div className="w-full sm:w-48">
-                        <Select value={statusFilter} onValueChange={(v: any) => setStatusFilter(v)}>
+                        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as "ALL" | "PASSED" | "FAILED")}>
                             <SelectTrigger className="rounded-xl">
                                 <div className="flex items-center gap-2">
                                     <Filter className="h-4 w-4 text-muted-foreground" />
@@ -744,16 +746,16 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
             ) : (
                 <div className="space-y-4">
                     <div className="hidden md:block rounded-2xl border border-border overflow-hidden shadow-sm overflow-x-auto custom-scrollbar">
-                        <table className="w-full text-sm border-collapse min-w-max">
-                            <thead>
-                                <tr className="bg-muted/20 border-b border-border">
-                                    <th className="px-4 py-3 text-left font-bold text-muted-foreground sticky left-0 bg-muted/95 backdrop-blur z-10 w-48 shadow-[1px_0_0_0_rgba(0,0,0,0.05)]">
+                        <Table className="w-full text-sm border-collapse min-w-max">
+                            <TableHeader>
+                                <TableRow className="bg-muted/20 border-b border-border hover:bg-muted/20">
+                                    <TableHead className="px-4 py-3 text-left font-bold text-muted-foreground sticky left-0 bg-muted/95 backdrop-blur z-10 w-48 shadow-[1px_0_0_0_rgba(0,0,0,0.05)] h-auto">
                                         Student
-                                    </th>
+                                    </TableHead>
                                     {exams.map(exam => {
                                         const userCanEdit = canEditSubjectColumn(exam.subject?.id, exam.status);
                                         return (
-                                            <th key={exam.id} className="px-3 py-3 text-center border-l border-border min-w-[120px] relative group">
+                                            <TableHead key={exam.id} className="px-3 py-3 text-center border-l border-border min-w-[120px] relative group h-auto">
                                                 <div className="font-bold text-primary flex items-center justify-center gap-1">
                                                     {exam.subject?.name}
                                                     {userCanEdit && (
@@ -790,23 +792,23 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                                                         </div>
                                                     )
                                                 )}
-                                            </th>
+                                            </TableHead>
                                         );
                                     })}
-                                    <th className="px-3 py-3 text-center border-l border-border min-w-[200px]">Overall Remark</th>
-                                </tr>
-                            </thead>
-                            <tbody>
+                                    <TableHead className="px-3 py-3 text-center border-l border-border min-w-[200px] h-auto">Overall Remark</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
                                 {filteredEnrollments.map(enr => (
-                                    <tr key={enr.student.id} className="border-b border-border last:border-0 hover:bg-muted/20">
-                                        <td className="px-4 py-2 font-medium sticky left-0 bg-background z-10 shadow-[1px_0_0_0_rgba(0,0,0,0.05)] truncate max-w-[200px]">
+                                    <TableRow key={enr.student.id} className="border-b border-border last:border-0 hover:bg-muted/20">
+                                        <TableCell className="px-4 py-2 font-medium sticky left-0 bg-background z-10 shadow-[1px_0_0_0_rgba(0,0,0,0.05)] truncate max-w-[200px]">
                                             <div className="flex items-center justify-between">
                                                 <span>{enr.student.account?.firstName} {enr.student.account?.lastName}</span>
                                                 <Button variant="ghost" size="icon" className="h-6 w-6 ml-2" onClick={() => setViewStudentId(enr.student.id)}>
                                                     <Eye className="h-3 w-3 text-muted-foreground" />
                                                 </Button>
                                             </div>
-                                        </td>
+                                        </TableCell>
                                         {exams.map(exam => {
                                             const result = resultsMatrix[enr.student.id]?.[exam.id];
                                             const draft = marksDraft[enr.student.id]?.[exam.id] || {};
@@ -820,7 +822,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                                             const isFailed = result?.status === 'FAILED';
 
                                             return (
-                                                <td key={exam.id} className={`px-3 py-2 border-l border-border text-center ${isFailed ? 'bg-destructive/10' : ''}`}>
+                                                <TableCell key={exam.id} className={`px-3 py-2 border-l border-border text-center ${isFailed ? 'bg-destructive/10' : ''}`}>
                                                     {userCanEdit ? (
                                                         <div className="flex flex-col items-center gap-2">
                                                             <div className="flex items-center gap-2">
@@ -855,11 +857,11 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                                                             {result.percentage}% ({result.grade})
                                                         </div>
                                                     )}
-                                                </td>
+                                                </TableCell>
                                             );
                                         })}
 
-                                        <td className="px-3 py-2 border-l border-border">
+                                        <TableCell className="px-3 py-2 border-l border-border">
                                             {(() => {
                                                 const existingRemark = exams.length > 0 ? resultsMatrix[enr.student.id]?.[exams[0].id]?.remarks : "";
                                                 const draftRemark = overallRemarksDraft[enr.student.id];
@@ -879,11 +881,11 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                                                     <span className="text-xs text-muted-foreground italic truncate block max-w-[150px]">{existingRemark || "-"}</span>
                                                 );
                                             })()}
-                                        </td>
-                                    </tr>
+                                        </TableCell>
+                                    </TableRow>
                                 ))}
-                            </tbody>
-                        </table>
+                            </TableBody>
+                        </Table>
                     </div>
                     <div className="grid grid-cols-1 gap-4 md:hidden">
                         {filteredEnrollments.map(enr => (
@@ -1038,31 +1040,31 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                                     </div>
 
                                     <div className="bg-card border rounded-xl overflow-hidden shadow-sm">
-                                        <table className="w-full text-sm">
-                                            <thead className="bg-muted/20 border-b">
-                                                <tr>
-                                                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">Subject</th>
-                                                    <th className="px-4 py-2 text-center font-medium text-muted-foreground">Marks</th>
-                                                    <th className="px-4 py-2 text-center font-medium text-muted-foreground">Grade</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
+                                        <Table className="w-full text-sm">
+                                            <TableHeader className="bg-muted/20 border-b">
+                                                <TableRow className="hover:bg-transparent">
+                                                    <TableHead className="px-4 py-2 text-left font-medium text-muted-foreground h-auto">Subject</TableHead>
+                                                    <TableHead className="px-4 py-2 text-center font-medium text-muted-foreground h-auto">Marks</TableHead>
+                                                    <TableHead className="px-4 py-2 text-center font-medium text-muted-foreground h-auto">Grade</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
                                                 {exams.map(ex => {
                                                     const res = resultsMatrix[viewStudentId]?.[ex.id];
                                                     return (
-                                                        <tr key={ex.id} className="border-b last:border-0 hover:bg-muted/10">
-                                                            <td className="px-4 py-2 font-medium">{ex.subject?.name}</td>
-                                                            <td className="px-4 py-2 text-center">
+                                                        <TableRow key={ex.id} className="border-b last:border-0 hover:bg-muted/10">
+                                                            <TableCell className="px-4 py-2 font-medium">{ex.subject?.name}</TableCell>
+                                                            <TableCell className="px-4 py-2 text-center">
                                                                 {res?.isAbsent ? <span className="text-destructive font-medium">Absent</span> : `${res?.marksObtained || '0'} / ${ex.maxMarks}`}
-                                                            </td>
-                                                            <td className="px-4 py-2 text-center font-medium">
+                                                            </TableCell>
+                                                            <TableCell className="px-4 py-2 text-center font-medium">
                                                                 {res?.grade || '-'}
-                                                            </td>
-                                                        </tr>
+                                                            </TableCell>
+                                                        </TableRow>
                                                     );
                                                 })}
-                                            </tbody>
-                                        </table>
+                                            </TableBody>
+                                        </Table>
                                     </div>
 
                                     {exams.length > 0 && resultsMatrix[viewStudentId]?.[exams[0].id]?.remarks && (

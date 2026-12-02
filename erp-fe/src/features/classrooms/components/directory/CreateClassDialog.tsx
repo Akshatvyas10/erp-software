@@ -15,6 +15,7 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from "@/components/ui/select";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import type { AcademicClass } from "@/types/erp";
 import {
     createAcademicClass,
@@ -49,7 +50,6 @@ export function CreateClassDialog({
     const isEditing = Boolean(classToEdit);
 
     const form = useForm<ClassFormValues>({
-        // @ts-ignore
         resolver: zodResolver(classSchema),
         defaultValues: {
             code: "",
@@ -137,8 +137,8 @@ export function CreateClassDialog({
             form.reset();
             if (onSuccess) onSuccess();
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || `Failed to ${isEditing ? "update" : "create"} class`);
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, `Failed to ${isEditing ? "update" : "create"} class`));
         }
     });
 
@@ -159,7 +159,6 @@ export function CreateClassDialog({
             maxWidth="sm:max-w-md"
         >
             <Form {...form}>
-                {/* @ts-ignore */}
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-1">
                     {/* Predefined Class Dropdown */}
                     <FormField
@@ -227,7 +226,7 @@ export function CreateClassDialog({
                                     </FormControl>
                                     <SelectContent>
                                         <SelectItem value="__NONE__">-- Unassigned --</SelectItem>
-                                        {departments.map((d: any) => {
+                                        {(departments as Array<{ id: string; name: string; head?: { account?: { firstName?: string; lastName?: string } } | null }>).map((d) => {
                                             const incharge = d.head?.account
                                                 ? ` (Incharge: ${d.head.account.firstName} ${d.head.account.lastName})`
                                                 : "";

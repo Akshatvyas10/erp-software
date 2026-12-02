@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Crown, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from "@/components/ui/select";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import type { ClassroomEnrollment } from "@/types/erp";
 
 interface AssignMonitorsDialogProps {
@@ -34,15 +35,12 @@ export function AssignMonitorsDialog({
     onSuccess,
 }: AssignMonitorsDialogProps) {
     const qc = useQueryClient();
-    const [monitor1Id, setMonitor1Id] = useState<string>(currentMonitor1Id || "NONE");
-    const [monitor2Id, setMonitor2Id] = useState<string>(currentMonitor2Id || "NONE");
-
-    useEffect(() => {
-        if (open) {
-            setMonitor1Id(currentMonitor1Id || "NONE");
-            setMonitor2Id(currentMonitor2Id || "NONE");
-        }
-    }, [open, currentMonitor1Id, currentMonitor2Id]);
+    const selectionKey = `${open}-${currentMonitor1Id ?? "NONE"}-${currentMonitor2Id ?? "NONE"}`;
+    const [draft, setDraft] = useState<{ key: string; m1: string; m2: string } | null>(null);
+    const monitor1Id = draft?.key === selectionKey ? draft.m1 : (currentMonitor1Id || "NONE");
+    const monitor2Id = draft?.key === selectionKey ? draft.m2 : (currentMonitor2Id || "NONE");
+    const setMonitor1Id = (m1: string) => setDraft({ key: selectionKey, m1, m2: monitor2Id });
+    const setMonitor2Id = (m2: string) => setDraft({ key: selectionKey, m1: monitor1Id, m2 });
 
     const mutation = useMutation({
         mutationFn: async ({ m1, m2 }: { m1: string | null; m2: string | null }) => {
@@ -60,8 +58,8 @@ export function AssignMonitorsDialog({
             onOpenChange(false);
             if (onSuccess) onSuccess();
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || "Failed to assign monitors");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to assign monitors"));
         }
     });
 

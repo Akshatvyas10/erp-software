@@ -172,7 +172,7 @@ export function BulkIdCardPrintDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent 
+            <DialogContent
                 aria-labelledby={dialogTitleId}
                 aria-describedby={dialogDescriptionId}
                 className="w-[96vw] sm:w-[94vw] md:max-w-5xl lg:max-w-6xl max-h-[92vh] sm:max-h-[90vh] p-0 gap-0 overflow-hidden rounded-2xl border-border shadow-2xl bg-background flex flex-col"
@@ -193,7 +193,7 @@ export function BulkIdCardPrintDialog({
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                        <Tabs value={viewMode} onValueChange={v => setViewMode(v as any)} className="w-auto">
+                        <Tabs value={viewMode} onValueChange={v => setViewMode(v as "single" | "grid")} className="w-auto">
                             <TabsList className="h-8">
                                 <TabsTrigger value="single" className="text-xs px-2.5">
                                     <Eye className="w-3.5 h-3.5 mr-1" /> Single Preview
@@ -364,7 +364,7 @@ export function BulkIdCardPrintDialog({
                                                         logoUrl={currentCard.schoolInfo?.logoUrl}
                                                         schoolInfo={currentCard.schoolInfo}
                                                         activeSide={activeSide}
-                                                        data={currentCard as any}
+                                                        data={currentCard}
                                                     />
                                                 </div>
                                             </div>
@@ -426,7 +426,7 @@ export function BulkIdCardPrintDialog({
                                                             logoUrl={card.schoolInfo?.logoUrl}
                                                             schoolInfo={card.schoolInfo}
                                                             activeSide="FRONT"
-                                                            data={card as any}
+                                                            data={card}
                                                         />
                                                     </div>
                                                 </Card>

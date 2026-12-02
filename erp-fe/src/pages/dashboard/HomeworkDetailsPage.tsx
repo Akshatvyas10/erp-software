@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import type { Homework, HomeworkSubmission } from "@/types/erp";
-import { useAuth, usePermissions } from "@/store/hooks";
+import { usePermissions } from "@/store/hooks";
 import { format } from "date-fns";
 import { motion } from "framer-motion";
 import { ArrowLeft, User, FileText, Trash2, CheckCircle2, AlertCircle, Clock, BookOpen, Send, GraduationCap, Pencil } from "lucide-react";
@@ -31,14 +31,17 @@ import HomeworkFormDialog from "@/components/homework/HomeworkFormDialog";
 export default function HomeworkDetailsPage() {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { } = useAuth();
     const { can } = usePermissions();
     const qc = useQueryClient();
     const [editDialogOpen, setEditDialogOpen] = useState(false);
 
     const canManageHomework = can('homework', 'manage');
 
-    const { data: details, isLoading } = useQuery<{ homework: Homework; submission?: HomeworkSubmission }>({
+    const { data: details, isLoading } = useQuery<{
+        homework?: Homework;
+        submission?: HomeworkSubmission;
+        data?: { homework?: Homework; submission?: HomeworkSubmission };
+    }>({
         queryKey: ["homework", id],
         queryFn: async () => {
             const res = await api.get(`/homeworks/${id}`);
@@ -83,8 +86,8 @@ export default function HomeworkDetailsPage() {
         return <DetailsPageSkeleton />;
     }
 
-    const homework = details?.homework || (details as any)?.data?.homework;
-    const submission = details?.submission || (details as any)?.data?.submission;
+    const homework = details?.homework || details?.data?.homework;
+    const submission = details?.submission || details?.data?.submission;
 
     if (!homework) {
         return (
@@ -381,7 +384,7 @@ function GradeForm({ submission }: { submission: HomeworkSubmission }) {
         <div className="mt-3 p-3 bg-background rounded-2xl border border-border/60 shadow-inner">
             <div className="flex items-center justify-between mb-2 pb-2 border-b border-border/40">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Evaluation</span>
-                <button onClick={() => setIsExpanded(false)} className="text-[10px] font-bold text-muted-foreground hover:text-foreground underline underline-offset-2">Cancel</button>
+                <Button type="button" variant="link" size="xs" onClick={() => setIsExpanded(false)} className="h-auto p-0 text-[10px] font-bold text-muted-foreground hover:text-foreground">Cancel</Button>
             </div>
             <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">

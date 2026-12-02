@@ -24,6 +24,7 @@ import {
     SelectValue
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 interface StudentLeave {
     id: string;
@@ -93,8 +94,8 @@ export default function StudentLeavesPage() {
             setAttachmentUrl("");
             queryClient.invalidateQueries({ queryKey: ["portal", "student", "leaves"] });
         },
-        onError: (err: any) => {
-            toast.error(err?.response?.data?.message || "Failed to submit leave application.");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to submit leave application."));
         },
     });
 

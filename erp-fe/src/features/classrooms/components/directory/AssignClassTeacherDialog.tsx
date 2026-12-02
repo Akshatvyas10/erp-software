@@ -10,6 +10,7 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from "@/components/ui/select";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 interface AssignClassTeacherDialogProps {
     open: boolean;
@@ -55,8 +56,9 @@ export function AssignClassTeacherDialog({
             onOpenChange(false);
             if (onSuccess) onSuccess();
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || "Failed to assign class teacher");
+        onError: (err: unknown) => {
+            const message = getApiErrorMessage(err, "Failed to assign class teacher");
+            toast.error(message);
         }
     });
 
@@ -87,7 +89,7 @@ export function AssignClassTeacherDialog({
                             <SelectItem value="NONE" className="text-muted-foreground italic">
                                 None / Remove Class Teacher
                             </SelectItem>
-                            {teachers.map((t: any) => (
+                            {(teachers as Array<{ id: string; teacherId?: string; account?: { firstName?: string; lastName?: string } }>).map((t) => (
                                 <SelectItem key={t.id} value={t.id}>
                                     {t.account?.firstName} {t.account?.lastName} ({t.teacherId || "Teacher"})
                                 </SelectItem>

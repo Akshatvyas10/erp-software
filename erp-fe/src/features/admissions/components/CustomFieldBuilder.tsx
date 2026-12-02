@@ -25,12 +25,16 @@ export function CustomFieldBuilder({ fields, onChange }: CustomFieldBuilderProps
         onChange(newFields);
     };
 
-    const handleChange = (index: number, key: keyof CustomFieldDefinition, value: any) => {
+    const handleChange = <K extends keyof CustomFieldDefinition>(
+        index: number,
+        key: K,
+        value: CustomFieldDefinition[K]
+    ) => {
         const newFields = [...fields];
         newFields[index] = { ...newFields[index], [key]: value };
         
         // Auto-generate name from label if name is empty
-        if (key === 'label' && !newFields[index].name) {
+        if (key === 'label' && !newFields[index].name && typeof value === 'string') {
              newFields[index].name = value.toLowerCase().replace(/[^a-z0-9]/g, '_');
         }
         

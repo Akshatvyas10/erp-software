@@ -81,6 +81,9 @@ const User = sequelize.define(
     },
     {
         tableName: 'users',
+        indexes: [
+            { fields: ['is_active'] },
+        ],
         hooks: {
             beforeCreate: async (user) => {
                 if (user.password) {

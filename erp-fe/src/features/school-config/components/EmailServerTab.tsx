@@ -5,6 +5,7 @@ import * as z from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateSmtpConfig, testEmailConnection, type SmtpSettings } from '../api/schoolConfigApi';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 import { 
     Server, Send, CheckCircle2, XCircle, AlertCircle, 
     Loader2, ShieldCheck, Eye, EyeOff 
@@ -24,7 +25,7 @@ import {
 
 const smtpFormSchema = z.object({
     host: z.string().min(1, 'SMTP Host is required (e.g. smtp.gmail.com)'),
-    port: z.coerce.number().int().min(1, 'Port must be greater than 0').max(65535, 'Invalid port'),
+    port: z.number().int().min(1, 'Port must be greater than 0').max(65535, 'Invalid port'),
     encryption: z.enum(['NONE', 'SSL', 'TLS']),
     username: z.string().min(1, 'Username / Account email is required'),
     password: z.string().optional(),
@@ -32,6 +33,8 @@ const smtpFormSchema = z.object({
     fromEmail: z.string().email('Valid sender email required'),
     replyTo: z.string().email('Valid reply-to email').optional().or(z.literal('')),
 });
+
+type SmtpFormValues = z.infer<typeof smtpFormSchema>;
 
 interface EmailServerTabProps {
     initialSmtp?: SmtpSettings;
@@ -43,8 +46,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
     const [testEmailDialogOpen, setTestEmailDialogOpen] = useState(false);
     const [recipientEmail, setRecipientEmail] = useState('');
 
-    const form = useForm<z.infer<typeof smtpFormSchema>>({
-        // @ts-ignore
+    const form = useForm<SmtpFormValues>({
         resolver: zodResolver(smtpFormSchema),
         defaultValues: {
             host: initialSmtp?.host || '',
@@ -79,8 +81,8 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
             toast.success('SMTP configuration saved and encrypted successfully');
             queryClient.invalidateQueries({ queryKey: ['schoolConfig'] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || 'Failed to save SMTP configuration');
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, 'Failed to save SMTP configuration'));
         },
     });
 
@@ -92,12 +94,12 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
             setRecipientEmail('');
             queryClient.invalidateQueries({ queryKey: ['schoolConfig'] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || 'SMTP Connection Test Failed');
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, 'SMTP Connection Test Failed'));
         },
     });
 
-    const onSubmit = (values: any) => {
+    const onSubmit = (values: SmtpFormValues) => {
         saveMutation.mutate(values as SmtpSettings);
     };
 
@@ -199,11 +201,10 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
                 </CardHeader>
                 <CardContent>
                     <Form {...form}>
-                        {/* @ts-ignore */}
                         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="host"
                                     render={({ field }) => (
                                         <FormItem className="md:col-span-2">
@@ -217,13 +218,22 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
                                 />
 
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="port"
                                     render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">SMTP Port</FormLabel>
                                             <FormControl>
-                                                <Input type="number" placeholder="587" {...field} className="h-10 rounded-xl bg-muted/40 font-mono" />
+                                                <Input
+                                                    type="number"
+                                                    placeholder="587"
+                                                    value={field.value}
+                                                    onChange={(e) => field.onChange(Number(e.target.value) || 0)}
+                                                    onBlur={field.onBlur}
+                                                    name={field.name}
+                                                    ref={field.ref}
+                                                    className="h-10 rounded-xl bg-muted/40 font-mono"
+                                                />
                                             </FormControl>
                                             <FormMessage />
                                         </FormItem>
@@ -233,7 +243,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="encryption"
                                     render={({ field }) => (
                                         <FormItem>
@@ -256,7 +266,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
                                 />
 
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="username"
                                     render={({ field }) => (
                                         <FormItem>
@@ -270,7 +280,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
                                 />
 
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="password"
                                     render={({ field }) => (
                                         <FormItem>
@@ -304,7 +314,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
 
                             <div className="pt-2 border-t border-border/40 grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="fromName"
                                     render={({ field }) => (
                                         <FormItem>
@@ -319,7 +329,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
                                 />
 
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="fromEmail"
                                     render={({ field }) => (
                                         <FormItem>
@@ -334,7 +344,7 @@ export const EmailServerTab: React.FC<EmailServerTabProps> = ({ initialSmtp }) =
                                 />
 
                                 <FormField
-                                    control={form.control as any}
+                                    control={form.control}
                                     name="replyTo"
                                     render={({ field }) => (
                                         <FormItem>

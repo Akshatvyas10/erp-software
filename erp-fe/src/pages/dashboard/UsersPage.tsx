@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import type { User, Role } from "@/types/erp";
 import { usePermissions } from "@/store/hooks";
 import PermissionGate from "@/components/auth/PermissionGate";
@@ -51,7 +53,6 @@ import {
     UserX,
     Loader2,
 } from "lucide-react";
-import { toast } from "sonner";
 import AccessDenied from "@/components/auth/AccessDenied";
 import { motion } from "framer-motion";
 import { useUsersQuery } from "@/features/users/api/useUsersQuery";
@@ -86,8 +87,8 @@ export default function UsersPage() {
             toast.success(`User ${active ? "activated" : "deactivated"} successfully`);
             qc.invalidateQueries({ queryKey: ["users"] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to update user status");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update user status"));
         },
     });
 
@@ -98,8 +99,8 @@ export default function UsersPage() {
             setConfirmState({ isOpen: false, userId: null, userName: "" });
             qc.invalidateQueries({ queryKey: ["users"] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete user");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete user"));
         },
     });
 

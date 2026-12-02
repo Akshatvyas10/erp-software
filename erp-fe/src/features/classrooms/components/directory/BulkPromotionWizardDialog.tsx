@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
     Loader2, GraduationCap, ChevronRight, CheckCircle2,
@@ -67,8 +67,8 @@ export function BulkPromotionWizardDialog({
     const [step, setStep] = useState<1 | 2 | 3>(1);
     const [selectedSourceSectionId, setSelectedSourceSectionId] = useState<string>("");
     const [targetAcademicYear, setTargetAcademicYear] = useState("");
-    const [defaultTargetClassroomId, setDefaultTargetClassroomId] = useState("");
-    const [promotionPlans, setPromotionPlans] = useState<Record<string, StudentPromotionPlan>>({});
+    const [manualTargetClassroomId, setManualTargetClassroomId] = useState("");
+    const [planOverridesByKey, setPlanOverridesByKey] = useState<Record<string, Record<string, StudentPromotionPlan>>>({});
     const [overrideDialogStudent, setOverrideDialogStudent] = useState<StudentPromotionPlan | null>(null);
     const [overrideReasonInput, setOverrideReasonInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
@@ -98,15 +98,7 @@ export function BulkPromotionWizardDialog({
         staleTime: 60_000,
     });
 
-    useEffect(() => {
-        if (sourceClassroom?.id) {
-            setSelectedSourceSectionId(sourceClassroom.id);
-        } else if (!selectedSourceSectionId && classrooms.length > 0) {
-            setSelectedSourceSectionId(classrooms[0].id);
-        }
-    }, [sourceClassroom, classrooms, selectedSourceSectionId]);
-
-    const effectiveSourceId = sourceClassroom?.id || selectedSourceSectionId;
+    const effectiveSourceId = sourceClassroom?.id || selectedSourceSectionId || classrooms[0]?.id || "";
     const effectiveClassroom = sourceClassroom || classrooms.find((c: Classroom) => c.id === effectiveSourceId);
 
     // Run rule evaluation on the source classroom
@@ -144,17 +136,13 @@ export function BulkPromotionWizardDialog({
         return classrooms.filter((c: Classroom) => c.classId === nextClassData.nextClass?.id || c.name === nextClassData.nextClass?.name);
     }, [classrooms, nextClassData]);
 
-    // Automatically set default target classroom to Section A of the next class
-    useEffect(() => {
-        if (validTargetSections.length > 0 && !defaultTargetClassroomId) {
-            setDefaultTargetClassroomId(validTargetSections[0].id);
-        }
-    }, [validTargetSections, defaultTargetClassroomId]);
-    useEffect(() => {
-        if (!evaluationData) return;
-        const plans: Record<string, StudentPromotionPlan> = {};
+    const defaultTargetClassroomId = manualTargetClassroomId || validTargetSections[0]?.id || "";
+    const setDefaultTargetClassroomId = setManualTargetClassroomId;
 
-        // Eligible students -> default action is PROMOTE (or GRADUATE if final class)
+    const basePromotionPlans = useMemo(() => {
+        const plans: Record<string, StudentPromotionPlan> = {};
+        if (!evaluationData) return plans;
+
         for (const s of evaluationData.eligibleStudents) {
             plans[s.studentId] = {
                 studentId: s.studentId,
@@ -169,7 +157,6 @@ export function BulkPromotionWizardDialog({
             };
         }
 
-        // Failing students -> default action is RETAIN
         for (const s of evaluationData.failingStudents) {
             plans[s.studentId] = {
                 studentId: s.studentId,
@@ -185,8 +172,29 @@ export function BulkPromotionWizardDialog({
             };
         }
 
-        setPromotionPlans(plans);
+        return plans;
     }, [evaluationData, isFinalClass, defaultTargetClassroomId, effectiveClassroom]);
+
+    const planKey = `${effectiveSourceId}__${defaultTargetClassroomId}`;
+    const promotionPlans = useMemo(
+        () => ({
+            ...basePromotionPlans,
+            ...(planOverridesByKey[planKey] ?? {}),
+        }),
+        [basePromotionPlans, planOverridesByKey, planKey]
+    );
+
+    const setPromotionPlans = (
+        updater:
+            | Record<string, StudentPromotionPlan>
+            | ((prev: Record<string, StudentPromotionPlan>) => Record<string, StudentPromotionPlan>)
+    ) => {
+        setPlanOverridesByKey((prev) => {
+            const current = { ...basePromotionPlans, ...(prev[planKey] ?? {}) };
+            const next = typeof updater === "function" ? updater(current) : updater;
+            return { ...prev, [planKey]: next };
+        });
+    };
 
     const updateStudentAction = (studentId: string, action: PromotionAction) => {
         setPromotionPlans((prev) => {

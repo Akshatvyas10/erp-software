@@ -66,7 +66,7 @@ export function TeacherWorkloadMatrix() {
     });
 
     const summary = data?.summary;
-    const matrix = data?.matrix || [];
+    const matrix = useMemo(() => data?.matrix || [], [data?.matrix]);
 
     // Distinct departments
     const departments = useMemo(() => {
@@ -218,7 +218,7 @@ export function TeacherWorkloadMatrix() {
                     </Select>
                 </div>
 
-                <Select value={sortBy} onValueChange={(v: any) => setSortBy(v)}>
+                <Select value={sortBy} onValueChange={(v) => setSortBy(v as "periods-desc" | "periods-asc" | "name")}>
                     <SelectTrigger className="w-[170px] h-9 rounded-xl text-xs bg-muted/40 border-border/80">
                         <ArrowUpDown className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                         <SelectValue placeholder="Sort By" />

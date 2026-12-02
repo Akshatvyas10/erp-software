@@ -1,4 +1,5 @@
 import { Sequelize } from 'sequelize';
+import logger from '../utils/logger.js';
 
 if (!process.env.DATABASE_URL) {
     throw new Error('DATABASE_URL environment variable is not set');
@@ -6,7 +7,7 @@ if (!process.env.DATABASE_URL) {
 
 const sequelize = new Sequelize(process.env.DATABASE_URL, {
     dialect: 'postgres',
-    logging: process.env.NODE_ENV === 'development' ? (msg) => console.log(`[SQL] ${msg}`) : false,
+    logging: process.env.NODE_ENV === 'development' ? (msg) => logger.debug(`[SQL] ${msg}`) : false,
 
     // SSL configuration for Neon (and other PostgreSQL cloud providers)
     // - In development: rejectUnauthorized: false (self-signed/SNI OK)

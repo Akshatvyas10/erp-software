@@ -5,8 +5,23 @@ import { Badge } from "@/components/ui/badge";
 import { Award, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+interface ExamScoreItem {
+    id: string;
+    maxMarks?: number;
+    date?: string;
+    subject?: { name?: string; code?: string };
+    results?: Array<{ isAbsent?: boolean; marksObtained?: number | null }>;
+}
+
+interface ReportCardSchedule {
+    id: string;
+    name: string;
+    type?: string;
+    exams?: ExamScoreItem[];
+}
+
 export default function StudentReportCardPage() {
-    const { data } = useQuery({
+    const { data } = useQuery<{ schedules?: ReportCardSchedule[] }>({
         queryKey: ["portal", "student", "exam-results"],
         queryFn: async () => {
             const res = await api.get("/portal/student/exam-results");
@@ -14,7 +29,7 @@ export default function StudentReportCardPage() {
         },
     });
 
-    const schedules = data?.schedules || [];
+    const schedules: ReportCardSchedule[] = data?.schedules || [];
 
     const handlePrint = () => {
         window.print();
@@ -60,12 +75,12 @@ export default function StudentReportCardPage() {
             `}</style>
 
             <div className="space-y-6">
-                {schedules.map((sched: any) => {
+                {schedules.map((sched) => {
                     const exams = sched.exams || [];
                     let totalMax = 0;
                     let totalObtained = 0;
 
-                    exams.forEach((ex: any) => {
+                    exams.forEach((ex) => {
                         totalMax += Number(ex.maxMarks || 0);
                         const result = ex.results?.[0];
                         if (result?.marksObtained !== undefined && result?.marksObtained !== null) {
@@ -116,7 +131,7 @@ export default function StudentReportCardPage() {
                                         <div className="col-span-4 sm:col-span-3 text-right">Marks Obtained</div>
                                     </div>
 
-                                    {exams.map((ex: any) => {
+                                    {exams.map((ex) => {
                                         const result = ex.results?.[0];
                                         const isAbsent = Boolean(result?.isAbsent);
                                         const marks = result?.marksObtained;

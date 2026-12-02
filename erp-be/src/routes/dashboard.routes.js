@@ -1,39 +1,30 @@
+'use strict';
+
 import express from 'express';
+import { z } from 'zod';
 import authenticate from '../middlewares/authenticate.js';
-import db from '../models/index.js';
-import { success, error } from '../utils/apiResponse.js';
-import logger from '../utils/logger.js';
+import { requireRole } from '../middlewares/authorize.js';
+import attachTenantContext from '../middlewares/tenantContext.js';
+import validateZod from '../middlewares/zodValidator.js';
+import * as dashboardController from '../controllers/dashboardController.js';
 
 const router = express.Router();
-router.use(authenticate);
 
-const { Student, Teacher, User, TeacherLeave, StudentLeave } = db;
+const statsQuerySchema = z.object({
+    academicYearId: z.string().uuid('academicYearId must be a valid UUID').optional(),
+});
+
+router.use(authenticate, attachTenantContext);
 
 /**
  * GET /api/dashboard/stats
- * Returns live aggregated counts for the staff/admin dashboard
+ * Restricted to institutional staff/admin roles; students & parents use /api/portal/*.
  */
-router.get('/stats', async (req, res) => {
-    try {
-        const [totalStudents, totalTeachers, totalUsers, pendingTeacherLeaves, pendingStudentLeaves] = await Promise.all([
-            Student.count(),
-            Teacher.count(),
-            User.count({ where: { isActive: true } }),
-            TeacherLeave ? TeacherLeave.count({ where: { status: 'PENDING' } }) : 0,
-            StudentLeave ? StudentLeave.count({ where: { status: 'PENDING' } }) : 0,
-        ]);
-
-        return success(res, {
-            totalStudents,
-            totalTeachers,
-            totalUsers,
-            pendingLeaves: (pendingTeacherLeaves || 0) + (pendingStudentLeaves || 0),
-        }, 'Dashboard stats fetched successfully');
-    } catch (err) {
-        logger.error('Error fetching dashboard stats:', err);
-        return error(res, 'Internal server error', 500);
-    }
-});
+router.get(
+    '/stats',
+    requireRole('super_admin', 'admin', 'principal', 'teacher', 'accountant', 'staff'),
+    validateZod({ query: statsQuerySchema }),
+    dashboardController.getStats
+);
 
 export default router;
-

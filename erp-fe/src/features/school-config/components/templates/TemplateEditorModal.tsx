@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
     Dialog,
     DialogContent,
@@ -28,6 +28,7 @@ import {
 import type { 
     DocumentTemplateItem, 
     DocumentTemplateType, 
+    DocumentTemplateStatus,
     DocumentPaperSize, 
     DocumentOrientation,
     TemplateFieldItem,
@@ -36,7 +37,8 @@ import type {
 import { 
     DEFAULT_FIELDS_BY_TYPE,
     DOCUMENT_TYPE_DEFAULTS,
-    getDocumentDimensions 
+    getDocumentDimensions,
+    type DefaultFieldDefinition
 } from "./templateSizeConfig";
 import { DOCUMENT_CONTENT_DEFAULTS } from "./documentContentTemplates";
 import { IdCardDesignGallery } from "./IdCardDesignGallery";
@@ -47,6 +49,28 @@ import { ZoomableDocumentPreview } from "./previews/ZoomableDocumentPreview";
 import { CertificateContentEditor } from "./CertificateContentEditor";
 import { cn } from "@/lib/utils";
 
+type EditorSection = "FORMAT_SIDE" | "DESIGN_GALLERY" | "CUSTOMIZE" | "FIELDS" | "CONTENT" | "PREVIEW";
+
+interface SchoolPreviewInfo {
+    schoolName?: string;
+    tagline?: string;
+    address?: string;
+    phone?: string;
+    primaryPhone?: string;
+    secondaryPhone?: string;
+    email?: string;
+    website?: string;
+    logoUrl?: string;
+    watermarkUrl?: string;
+    boardType?: string;
+    affiliationNumber?: string;
+    schoolCode?: string;
+    principalSignatureUrl?: string;
+    stampUrl?: string;
+    authorizedSignatoryName?: string;
+    authorizedSignatoryDesignation?: string;
+}
+
 interface TemplateEditorModalProps {
     template: Partial<DocumentTemplateItem> | null;
     isOpen: boolean;
@@ -54,11 +78,23 @@ interface TemplateEditorModalProps {
     onSave: (payload: Partial<DocumentTemplateItem>) => Promise<void>;
     schoolName?: string;
     logoUrl?: string;
-    schoolInfo?: any;
+    schoolInfo?: SchoolPreviewInfo;
     onBackToTypeSelect?: () => void;
 }
 
-export function TemplateEditorModal({
+export function TemplateEditorModal(props: TemplateEditorModalProps) {
+    if (!props.template) return null;
+
+    return (
+        <TemplateEditorModalContent
+            key={props.template.id || props.template.type || "new-template"}
+            {...props}
+            template={props.template}
+        />
+    );
+}
+
+function TemplateEditorModalContent({
     template,
     isOpen,
     onClose,
@@ -67,21 +103,19 @@ export function TemplateEditorModal({
     logoUrl,
     schoolInfo,
     onBackToTypeSelect
-}: TemplateEditorModalProps) {
-    if (!template) return null;
-
+}: Omit<TemplateEditorModalProps, "template"> & { template: Partial<DocumentTemplateItem> }) {
     const isEditMode = Boolean(template.id);
     const type: DocumentTemplateType = template.type || "STUDENT_ID_CARD";
     const isIdCard = type === "STUDENT_ID_CARD" || type === "TEACHER_ID_CARD";
     const typeDefaults = DOCUMENT_TYPE_DEFAULTS[type] || DOCUMENT_TYPE_DEFAULTS.CUSTOM;
 
     // Navigation sections
-    const [activeSection, setActiveSection] = useState<"FORMAT_SIDE" | "DESIGN_GALLERY" | "CUSTOMIZE" | "FIELDS" | "CONTENT" | "PREVIEW">("FORMAT_SIDE");
+    const [activeSection, setActiveSection] = useState<EditorSection>("FORMAT_SIDE");
 
     // Form state
     const [name, setName] = useState(template.name || `New ${typeDefaults.label}`);
     const [description, setDescription] = useState(template.description || "");
-    const [status, setStatus] = useState(template.status || "DRAFT");
+    const [status, setStatus] = useState<DocumentTemplateStatus>(template.status || "DRAFT");
     const [isDefault, setIsDefault] = useState(template.isDefault || false);
 
     // 1. Format: Landscape vs Long Vertical (for ID Cards)
@@ -97,15 +131,17 @@ export function TemplateEditorModal({
 
     // Standard paper size and orientation
     const [paperSize, setPaperSize] = useState<DocumentPaperSize>(
-        template.paperSize || typeDefaults.paperSize
+        isIdCard ? "CR80" : (template.paperSize || typeDefaults.paperSize)
     );
     const [orientation, setOrientation] = useState<DocumentOrientation>(
-        template.orientation || (isIdCard ? (cardFormat === "landscape" ? "LANDSCAPE" : "PORTRAIT") : typeDefaults.orientation)
+        isIdCard
+            ? ((template.designConfig?.format || "landscape") === "landscape" ? "LANDSCAPE" : "PORTRAIT")
+            : (template.orientation || typeDefaults.orientation)
     );
 
     // 3. Design Configs (Header, Typography, Photo Frame, Theme, EditableContent)
     const initialDesignKey = template.designConfig?.designKey || "neon_glass";
-    const initialPreset = getModernPreset(initialDesignKey as any);
+    const initialPreset = getModernPreset(initialDesignKey);
     const defaultContent = DOCUMENT_CONTENT_DEFAULTS[type] || DOCUMENT_CONTENT_DEFAULTS.CUSTOM;
 
     const [designConfig, setDesignConfig] = useState<TemplateDesignConfig>({
@@ -155,30 +191,31 @@ export function TemplateEditorModal({
         }
     });
 
-    const [selectedFields, setSelectedFields] = useState<TemplateFieldItem[]>(template.selectedFields || []);
-    const [isSaving, setIsSaving] = useState(false);
-
-    // Sync card format and side mode into orientation and paperSize for ID cards
-    useEffect(() => {
-        if (isIdCard) {
-            setOrientation(cardFormat === "landscape" ? "LANDSCAPE" : "PORTRAIT");
-            setPaperSize("CR80");
+    const [selectedFields, setSelectedFields] = useState<TemplateFieldItem[]>(() => {
+        if (template.selectedFields && template.selectedFields.length > 0) {
+            return template.selectedFields;
         }
-    }, [cardFormat, isIdCard]);
-
-    // Initialize fields if empty
-    useEffect(() => {
-        if (!template.id && selectedFields.length === 0) {
-            const initialFields = (DEFAULT_FIELDS_BY_TYPE[type] || DEFAULT_FIELDS_BY_TYPE.CUSTOM).map((f: any, idx: number) => ({
+        if (!template.id) {
+            const defaults: DefaultFieldDefinition[] = DEFAULT_FIELDS_BY_TYPE[type] || DEFAULT_FIELDS_BY_TYPE.CUSTOM;
+            return defaults.map((f, idx) => ({
                 key: f.key,
                 label: f.label,
                 visible: f.defaultVisible !== false,
                 order: idx + 1,
                 isBold: Boolean(f.defaultBold)
             }));
-            setSelectedFields(initialFields);
         }
-    }, [type, template.id]);
+        return [];
+    });
+    const [isSaving, setIsSaving] = useState(false);
+
+    const handleCardFormatChange = (nextFormat: "landscape" | "long") => {
+        setCardFormat(nextFormat);
+        if (isIdCard) {
+            setOrientation(nextFormat === "landscape" ? "LANDSCAPE" : "PORTRAIT");
+            setPaperSize("CR80");
+        }
+    };
 
     // Handle Modern Design Preset Selection
     const handleSelectPreset = (preset: ModernIdCardPreset) => {
@@ -212,7 +249,10 @@ export function TemplateEditorModal({
     };
 
     // Header customization helpers
-    const updateHeaderConfig = (key: keyof NonNullable<TemplateDesignConfig["header"]>, val: any) => {
+    const updateHeaderConfig = <K extends keyof NonNullable<TemplateDesignConfig["header"]>>(
+        key: K,
+        val: NonNullable<TemplateDesignConfig["header"]>[K]
+    ) => {
         setDesignConfig(prev => ({
             ...prev,
             header: {
@@ -223,7 +263,10 @@ export function TemplateEditorModal({
     };
 
     // Typography customization helpers
-    const updateTypographyConfig = (key: keyof NonNullable<TemplateDesignConfig["typography"]>, val: any) => {
+    const updateTypographyConfig = <K extends keyof NonNullable<TemplateDesignConfig["typography"]>>(
+        key: K,
+        val: NonNullable<TemplateDesignConfig["typography"]>[K]
+    ) => {
         setDesignConfig(prev => ({
             ...prev,
             typography: {
@@ -234,7 +277,10 @@ export function TemplateEditorModal({
     };
 
     // Photo frame customization helpers
-    const updatePhotoFrameConfig = (key: keyof NonNullable<TemplateDesignConfig["photoFrame"]>, val: any) => {
+    const updatePhotoFrameConfig = <K extends keyof NonNullable<TemplateDesignConfig["photoFrame"]>>(
+        key: K,
+        val: NonNullable<TemplateDesignConfig["photoFrame"]>[K]
+    ) => {
         setDesignConfig(prev => ({
             ...prev,
             photoFrame: {
@@ -318,7 +364,7 @@ export function TemplateEditorModal({
     };
 
     // Navigation Tabs Definition
-    const navTabs = isIdCard
+    const navTabs: Array<{ key: EditorSection; label: string; icon: typeof Layout }> = isIdCard
         ? [
             { key: "FORMAT_SIDE", label: "1. Format & Sides", icon: Layout },
             { key: "DESIGN_GALLERY", label: "2. Modern Gallery", icon: Layers },
@@ -367,7 +413,7 @@ export function TemplateEditorModal({
                                     <button
                                         key={tab.key}
                                         type="button"
-                                        onClick={() => setActiveSection(tab.key as any)}
+                                        onClick={() => setActiveSection(tab.key)}
                                         className={cn(
                                             "flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all shrink-0",
                                             isActive 
@@ -429,7 +475,7 @@ export function TemplateEditorModal({
                                         <Label className="text-xs font-bold">Lifecycle Status</Label>
                                         <Select
                                             value={status}
-                                            onValueChange={(val: any) => setStatus(val)}
+                                            onValueChange={(val) => setStatus(val as DocumentTemplateStatus)}
                                         >
                                             <SelectTrigger className="h-10 text-xs rounded-xl bg-background border-border/70">
                                                 <SelectValue placeholder="Select status" />
@@ -453,7 +499,7 @@ export function TemplateEditorModal({
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                                 {/* Landscape Format */}
                                                 <div
-                                                    onClick={() => setCardFormat("landscape")}
+                                                    onClick={() => handleCardFormatChange("landscape")}
                                                     className={cn(
                                                         "p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 bg-card",
                                                         cardFormat === "landscape"
@@ -477,7 +523,7 @@ export function TemplateEditorModal({
 
                                                 {/* Long Vertical Format */}
                                                 <div
-                                                    onClick={() => setCardFormat("long")}
+                                                    onClick={() => handleCardFormatChange("long")}
                                                     className={cn(
                                                         "p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 bg-card",
                                                         cardFormat === "long"
@@ -553,7 +599,7 @@ export function TemplateEditorModal({
                                                 <Label className="text-xs font-bold">Paper Size Standard</Label>
                                                 <Select
                                                     value={paperSize}
-                                                    onValueChange={(val: any) => setPaperSize(val)}
+                                                    onValueChange={(val) => setPaperSize(val as DocumentPaperSize)}
                                                 >
                                                     <SelectTrigger className="h-10 text-xs rounded-xl bg-background border-border/70">
                                                         <SelectValue placeholder="Select paper size" />
@@ -785,7 +831,7 @@ export function TemplateEditorModal({
                                                     <Label className="text-[11px] font-bold">Shape</Label>
                                                     <Select
                                                         value={designConfig.photoFrame?.shape || "squircle"}
-                                                        onValueChange={val => updatePhotoFrameConfig("shape", val)}
+                                                        onValueChange={val => updatePhotoFrameConfig("shape", val as "squircle" | "circle" | "rounded_square" | "hex")}
                                                     >
                                                         <SelectTrigger className="h-8 text-xs bg-background border-border/70 rounded-lg">
                                                             <SelectValue />
@@ -803,7 +849,7 @@ export function TemplateEditorModal({
                                                     <Label className="text-[11px] font-bold">Border Style</Label>
                                                     <Select
                                                         value={designConfig.photoFrame?.border || "dual-ring"}
-                                                        onValueChange={val => updatePhotoFrameConfig("border", val)}
+                                                        onValueChange={val => updatePhotoFrameConfig("border", val as "plain" | "dual-ring" | "accent" | "none")}
                                                     >
                                                         <SelectTrigger className="h-8 text-xs bg-background border-border/70 rounded-lg">
                                                             <SelectValue />
@@ -826,7 +872,7 @@ export function TemplateEditorModal({
                                                     <Label className="text-[11px] font-bold">Name Size</Label>
                                                     <Select
                                                         value={designConfig.typography?.nameSize || "M"}
-                                                        onValueChange={val => updateTypographyConfig("nameSize", val)}
+                                                        onValueChange={val => updateTypographyConfig("nameSize", val as "S" | "M" | "L")}
                                                     >
                                                         <SelectTrigger className="h-8 text-xs bg-background border-border/70 rounded-lg">
                                                             <SelectValue />
@@ -843,7 +889,7 @@ export function TemplateEditorModal({
                                                     <Label className="text-[11px] font-bold">Font Preset</Label>
                                                     <Select
                                                         value={designConfig.typography?.fontPreset || "modern_sans"}
-                                                        onValueChange={val => updateTypographyConfig("fontPreset", val)}
+                                                        onValueChange={val => updateTypographyConfig("fontPreset", val as "modern_sans" | "geometric" | "editorial" | "technical")}
                                                     >
                                                         <SelectTrigger className="h-8 text-xs bg-background border-border/70 rounded-lg">
                                                             <SelectValue />

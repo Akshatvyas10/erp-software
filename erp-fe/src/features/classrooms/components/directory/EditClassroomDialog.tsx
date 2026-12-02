@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,8 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from "@/components/ui/select";
 import api from "@/lib/api";
-import type { Classroom } from "@/types/erp";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+import type { Classroom, Teacher } from "@/types/erp";
 import { getBuildingBlocks, getClassroomRooms } from "@/features/school-config/api/classroomConfigApi";
 import { fetchCurrentAcademicYear } from "@/features/school-config/api/academicYearApi";
 
@@ -26,7 +27,7 @@ const editClassroomSchema = z.object({
     roomId: z.string().optional(),
     roomNumber: z.string().optional(),
     classTeacherId: z.string().optional(),
-    maxCapacity: z.coerce.number().min(1, "Capacity must be at least 1"),
+    maxCapacity: z.number().min(1, "Capacity must be at least 1"),
     status: z.enum(["ACTIVE", "INACTIVE"]),
 });
 
@@ -57,7 +58,7 @@ export function EditClassroomDialog({
     const activeYearName = classroom.academicYear || currentYear?.name || "";
 
     const form = useForm<EditClassroomFormValues>({
-        resolver: zodResolver(editClassroomSchema) as any,
+        resolver: zodResolver(editClassroomSchema),
         defaultValues: {
             academicYear: activeYearName,
             blockId: classroom.blockId || "",
@@ -83,7 +84,7 @@ export function EditClassroomDialog({
         }
     }, [open, classroom, currentYear, form]);
 
-    const selectedBlockId = form.watch("blockId");
+    const selectedBlockId = useWatch({ control: form.control, name: "blockId" });
 
     const { data: blocks = [] } = useQuery({
         queryKey: ["buildingBlocks"],
@@ -97,7 +98,7 @@ export function EditClassroomDialog({
         enabled: open && !!selectedBlockId,
     });
 
-    const { data: teachers = [] } = useQuery({
+    const { data: teachers = [] } = useQuery<Teacher[]>({
         queryKey: ["teachersList"],
         queryFn: async () => {
             const { data } = await api.get("/teachers?limit=100");
@@ -134,8 +135,8 @@ export function EditClassroomDialog({
             onOpenChange(false);
             if (onSuccess) onSuccess();
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || "Failed to update classroom");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update classroom"));
         }
     });
 
@@ -287,7 +288,16 @@ export function EditClassroomDialog({
                                 <FormItem>
                                     <FormLabel className="text-xs font-medium">Student Capacity</FormLabel>
                                     <FormControl>
-                                        <Input {...field} type="number" min={1} className="h-9 text-xs rounded-lg" />
+                                        <Input
+                                            type="number"
+                                            min={1}
+                                            value={field.value}
+                                            onChange={(e) => field.onChange(Number(e.target.value) || 0)}
+                                            onBlur={field.onBlur}
+                                            name={field.name}
+                                            ref={field.ref}
+                                            className="h-9 text-xs rounded-lg"
+                                        />
                                     </FormControl>
                                     <FormMessage />
                                 </FormItem>
@@ -312,7 +322,7 @@ export function EditClassroomDialog({
                                         <SelectItem value="NONE" className="text-muted-foreground italic">
                                             None / Not Assigned
                                         </SelectItem>
-                                        {teachers.map((t: any) => (
+                                        {teachers.map((t) => (
                                             <SelectItem key={t.id} value={t.id}>
                                                 {t.account?.firstName} {t.account?.lastName} ({t.teacherId || "Teacher"})
                                             </SelectItem>

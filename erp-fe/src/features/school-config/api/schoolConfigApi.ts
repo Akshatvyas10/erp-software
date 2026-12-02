@@ -25,8 +25,8 @@ export interface SchoolConfigData {
     authorizedSignatoryName?: string;
     authorizedSignatoryDesignation?: string;
     stampUrl?: string;
-    owners?: any[];
-    bankDetails?: Record<string, any>;
+    owners?: Array<Record<string, unknown>>;
+    bankDetails?: Record<string, unknown>;
     smtpSettings?: SmtpSettings;
     activeTheme?: string;
 }

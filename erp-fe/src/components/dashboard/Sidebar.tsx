@@ -61,7 +61,13 @@ export default function Sidebar({ mobileOpen, onMobileClose, isCollapsed }: Side
 
     const [showLogoutAlert, setShowLogoutAlert] = useState(false);
 
-    const userRec = user as Record<string, any>;
+    const userRec = user as {
+        id?: string;
+        firstName?: string;
+        lastName?: string;
+        email?: string;
+        Roles?: Array<{ name?: string }>;
+    } | null | undefined;
 
     const handleViewProfile = () => {
         // Navigate to the user's own detail page instead of a non-existent /profile route

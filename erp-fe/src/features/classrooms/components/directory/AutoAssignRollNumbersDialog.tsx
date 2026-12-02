@@ -52,8 +52,9 @@ export function AutoAssignRollNumbersDialog({
             toast.success(res.data?.message || "Roll numbers auto-assigned successfully");
             onSuccess();
             onOpenChange(false);
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to auto-assign roll numbers");
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            toast.error(msg || "Failed to auto-assign roll numbers");
         } finally {
             setIsLoading(false);
         }

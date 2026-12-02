@@ -265,7 +265,7 @@ export default function DashboardHome() {
                                 <CardTitle className="flex items-center gap-2 text-base font-bold">
                                     <KeyRound className="h-4 w-4 text-primary" />
                                     My Permissions
-                                    <Badge variant="secondary" className="text-xs ml-1 bg-white border shadow-sm">
+                                    <Badge variant="secondary" className="text-xs ml-1 bg-card border border-border shadow-sm">
                                         {permissions.length}
                                     </Badge>
                                 </CardTitle>

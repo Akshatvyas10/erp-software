@@ -1,5 +1,6 @@
 import { Menu, Bell, Search, PanelLeftClose, PanelLeftOpen, Sun, Moon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useThemeMode } from "@/store/hooks";
 
 interface TopbarProps {
@@ -52,11 +53,11 @@ export default function Topbar({ onMobileMenuClick, isCollapsed, onToggleCollaps
 
                 {/* Search Bar */}
                 <div className="hidden md:flex relative group">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                    <input
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors pointer-events-none" />
+                    <Input
                         type="text"
                         placeholder="Search everywhere..."
-                        className="h-10 w-48 lg:w-64 bg-muted/50 border border-border/80 rounded-xl pl-10 pr-12 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground focus:bg-background focus:border-primary focus:ring-4 focus:ring-primary/10 font-medium"
+                        className="h-10 w-48 lg:w-64 bg-muted/50 border border-border/80 rounded-xl pl-10 pr-12 text-sm text-foreground transition-all placeholder:text-muted-foreground focus-visible:bg-background focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/10 font-medium"
                     />
                     <div className="absolute right-3 top-1/2 -translate-y-1/2 flex gap-1">
                         <kbd className="hidden lg:inline-flex h-5 items-center gap-1 rounded-md border border-border bg-muted/60 px-1.5 font-mono text-[9px] font-bold text-muted-foreground shadow-xs">

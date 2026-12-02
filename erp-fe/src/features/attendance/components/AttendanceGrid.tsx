@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 import { useSubmitBulkAttendance } from '@/features/attendance/api/useAttendance';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 import { Loader2, Save, UserCheck, UserX, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
@@ -25,11 +27,16 @@ interface Student {
     }
 }
 
+interface AttendanceRecordInput {
+    studentId: string;
+    status: string;
+}
+
 interface AttendanceGridProps {
     classroomId: string;
     date: string;
     canEdit: boolean;
-    existingAttendance: any[];
+    existingAttendance: AttendanceRecordInput[];
     attendanceLoading: boolean;
     onSaveSuccess?: () => void;
 }
@@ -37,36 +44,59 @@ interface AttendanceGridProps {
 type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE';
 
 export function AttendanceGrid({ classroomId, date, canEdit, existingAttendance, attendanceLoading, onSaveSuccess }: AttendanceGridProps) {
-    const [localRecords, setLocalRecords] = useState<Record<string, AttendanceStatus>>({});
+    const gridKey = `${classroomId}__${date}`;
+    const [editState, setEditState] = useState<{ key: string; records: Record<string, AttendanceStatus> }>({
+        key: gridKey,
+        records: {},
+    });
     const [confirmOpen, setConfirmOpen] = useState(false);
-    
+
     // Fetch Enrolled Students
-    const { data: students, isLoading: studentsLoading } = useQuery({
+    const { data: students, isLoading: studentsLoading } = useQuery<Student[]>({
         queryKey: ['classrooms', classroomId, 'students'],
         queryFn: async () => {
             const { data } = await api.get(`/classrooms/${classroomId}/students`);
-            return data.data.enrollments.map((e: any) => e.student) as Student[];
+            return data.data.enrollments.map((e: { student: Student }) => e.student);
         },
         enabled: !!classroomId
     });
-    
+
     const submitMutation = useSubmitBulkAttendance();
 
-    // Sync remote attendance to local state
-    useEffect(() => {
-        if (existingAttendance && students) {
-            const newLocal: Record<string, AttendanceStatus> = {};
+    const baseRecords = useMemo(() => {
+        const mapped: Record<string, AttendanceStatus> = {};
+        if (existingAttendance) {
             existingAttendance.forEach(record => {
-                // Map LEAVE to ABSENT if it comes from backend
                 if (record.status === 'LEAVE' || record.status === 'HALF_DAY') {
-                    newLocal[record.studentId] = 'ABSENT';
+                    mapped[record.studentId] = 'ABSENT';
                 } else {
-                    newLocal[record.studentId] = record.status as AttendanceStatus;
+                    mapped[record.studentId] = record.status as AttendanceStatus;
                 }
             });
-            setLocalRecords(newLocal);
         }
-    }, [existingAttendance, students, classroomId, date]);
+        return mapped;
+    }, [existingAttendance]);
+
+    const localRecords = useMemo(
+        () => ({
+            ...baseRecords,
+            ...(editState.key === gridKey ? editState.records : {}),
+        }),
+        [baseRecords, editState, gridKey]
+    );
+
+    const setLocalRecords = (
+        updater:
+            | Record<string, AttendanceStatus>
+            | ((prev: Record<string, AttendanceStatus>) => Record<string, AttendanceStatus>)
+    ) => {
+        setEditState(prev => {
+            const activeEdits = prev.key === gridKey ? prev.records : {};
+            const currentMerged = { ...baseRecords, ...activeEdits };
+            const nextRecords = typeof updater === 'function' ? updater(currentMerged) : updater;
+            return { key: gridKey, records: nextRecords };
+        });
+    };
 
     if (studentsLoading || attendanceLoading) {
         return (
@@ -136,8 +166,8 @@ export function AttendanceGrid({ classroomId, date, canEdit, existingAttendance,
                 setConfirmOpen(false);
                 if (onSaveSuccess) onSaveSuccess();
             },
-            onError: (err: any) => {
-                toast.error(err?.response?.data?.message || 'Failed to save attendance');
+            onError: (err: unknown) => {
+                toast.error(getApiErrorMessage(err, 'Failed to save attendance'));
                 setConfirmOpen(false);
             }
         });
@@ -147,21 +177,31 @@ export function AttendanceGrid({ classroomId, date, canEdit, existingAttendance,
     const lateCount = students?.filter(s => localRecords[s.id] === 'LATE').length || 0;
     const absentCount = (students?.length || 0) - presentCount - lateCount;
 
-    const StatusButton = ({ studentId, status, icon: Icon, label, activeClass }: any) => {
+    interface StatusButtonProps {
+        studentId: string;
+        status: AttendanceStatus;
+        icon: React.ComponentType<{ className?: string }>;
+        label: string;
+        activeClass: string;
+    }
+
+    const StatusButton = ({ studentId, status, icon: Icon, label, activeClass }: StatusButtonProps) => {
         const isActive = localRecords[studentId] === status;
         return (
-            <button
+            <Button
+                type="button"
+                variant="ghost"
                 disabled={!canEdit}
                 onClick={() => setLocalRecords(prev => ({ ...prev, [studentId]: status }))}
                 className={`
-                    flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all min-h-[44px]
+                    flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all min-h-[44px] h-auto
                     ${isActive ? activeClass : 'bg-muted/50 text-muted-foreground hover:bg-muted'}
                     ${!canEdit && 'opacity-50 cursor-not-allowed'}
                 `}
             >
                 <Icon className="h-4 w-4" />
                 <span className="hidden lg:inline">{label}</span>
-            </button>
+            </Button>
         );
     };
 
@@ -196,17 +236,17 @@ export function AttendanceGrid({ classroomId, date, canEdit, existingAttendance,
             )}
 
             <div className="overflow-hidden">
-                <table className="w-full text-sm text-left">
-                    <thead className="text-[10px] sm:text-xs uppercase bg-muted/30 text-muted-foreground">
-                        <tr>
-                            <th className="px-4 sm:px-6 py-3 sm:py-4 font-bold rounded-tl-xl whitespace-nowrap">Student</th>
-                            <th className="px-4 sm:px-6 py-3 sm:py-4 font-bold text-center">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/40">
+                <Table className="w-full text-sm text-left">
+                    <TableHeader className="text-[10px] sm:text-xs uppercase bg-muted/30 text-muted-foreground">
+                        <TableRow className="hover:bg-transparent">
+                            <TableHead className="px-4 sm:px-6 py-3 sm:py-4 font-bold rounded-tl-xl whitespace-nowrap h-auto">Student</TableHead>
+                            <TableHead className="px-4 sm:px-6 py-3 sm:py-4 font-bold text-center h-auto">Status</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-border/40">
                         {students.map((student) => (
-                            <tr key={student.id} className="hover:bg-muted/10 transition-colors">
-                                <td className="px-4 sm:px-6 py-3 sm:py-4 min-w-[120px] max-w-[150px] sm:max-w-[200px]">
+                            <TableRow key={student.id} className="hover:bg-muted/10 transition-colors">
+                                <TableCell className="px-4 sm:px-6 py-3 sm:py-4 min-w-[120px] max-w-[150px] sm:max-w-[200px]">
                                     <div className="flex items-center gap-2 sm:gap-3">
                                         <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
                                             {student.account?.firstName?.[0]}{student.account?.lastName?.[0]}
@@ -224,8 +264,8 @@ export function AttendanceGrid({ classroomId, date, canEdit, existingAttendance,
                                             </Tooltip>
                                         </TooltipProvider>
                                     </div>
-                                </td>
-                                <td className="px-4 sm:px-6 py-3 sm:py-4 min-w-[200px]">
+                                </TableCell>
+                                <TableCell className="px-4 sm:px-6 py-3 sm:py-4 min-w-[200px]">
                                     <div className="flex items-center justify-center gap-1.5 sm:gap-2">
                                         <StatusButton 
                                             studentId={student.id} status="PRESENT" icon={UserCheck} label="Present"
@@ -240,11 +280,11 @@ export function AttendanceGrid({ classroomId, date, canEdit, existingAttendance,
                                             activeClass="bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/30" 
                                         />
                                     </div>
-                                </td>
-                            </tr>
+                                </TableCell>
+                            </TableRow>
                         ))}
-                    </tbody>
-                </table>
+                    </TableBody>
+                </Table>
             </div>
 
             <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

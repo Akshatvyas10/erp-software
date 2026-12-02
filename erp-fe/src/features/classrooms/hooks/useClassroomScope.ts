@@ -43,16 +43,21 @@ export function useClassroomScope(classroom?: Classroom | null): ClassroomScopeR
         const isSuperAdmin = hasRole("super_admin", "admin", "principal");
 
         const teacherId = user?.teacherId;
-        const studentId = (user as any)?.studentId || (user as any)?.student?.id;
+        const userRecord = user as { studentId?: string; student?: { id?: string } } | null | undefined;
+        const studentId = userRecord?.studentId || userRecord?.student?.id;
+
+        type DeptWithLead = { headId?: string | null; inchargeId?: string | null; head?: { id?: string } | null };
+        const sectionDept = classroom?.departmentRef as DeptWithLead | undefined;
+        const classDept = classroom?.academicClass?.department as DeptWithLead | undefined;
 
         // Check if teacher is the Department Incharge (Head of Department)
         const inchargeLeadId =
-            classroom?.departmentRef?.headId ||
-            (classroom?.departmentRef as any)?.inchargeId ||
-            (classroom?.departmentRef as any)?.head?.id ||
-            classroom?.academicClass?.department?.headId ||
-            (classroom?.academicClass?.department as any)?.inchargeId ||
-            (classroom?.academicClass?.department as any)?.head?.id;
+            sectionDept?.headId ||
+            sectionDept?.inchargeId ||
+            sectionDept?.head?.id ||
+            classDept?.headId ||
+            classDept?.inchargeId ||
+            classDept?.head?.id;
 
         const isDepartmentIncharge = Boolean(teacherId && inchargeLeadId && teacherId === inchargeLeadId);
 

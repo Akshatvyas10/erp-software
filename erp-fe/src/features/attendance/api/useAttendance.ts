@@ -41,7 +41,12 @@ export const useClassroomAttendance = (classroomId: string | undefined, date: st
 export const useSubmitBulkAttendance = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (payload: { classroomId: string, academicYearId: string, date: string, records: any[] }) => {
+        mutationFn: async (payload: {
+            classroomId: string;
+            academicYearId: string;
+            date: string;
+            records: Array<{ studentId: string; status: string }>;
+        }) => {
             const { data } = await api.post('/student-attendance', payload);
             return data;
         },
@@ -54,7 +59,7 @@ export const useSubmitBulkAttendance = () => {
 export const useUpdateAttendance = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async ({ id, payload }: { id: string, payload: any }) => {
+        mutationFn: async ({ id, payload }: { id: string; payload: Partial<StudentAttendance> }) => {
             const { data } = await api.patch(`/student-attendance/${id}`, payload);
             return data;
         },

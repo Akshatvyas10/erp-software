@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { isAxiosError } from 'axios';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useGetPublicForm, useSubmitApplication, useGetPublicApplicationStatus } from '../api/admissionApi';
 import { toast } from 'sonner';
@@ -29,8 +31,10 @@ export function PublicAdmissionFormPage() {
     }
 
     if (error || !data?.data) {
-        // @ts-ignore
-        const isExpired = error?.response?.status === 400 && error?.response?.data?.message?.includes('expired');
+        const errMessage = isAxiosError<{ message?: string }>(error)
+            ? error.response?.data?.message
+            : undefined;
+        const isExpired = isAxiosError(error) && error.response?.status === 400 && Boolean(errMessage?.includes('expired'));
         const title = isExpired ? "Link Expired" : "Invalid Link";
         const description = isExpired 
             ? "The admission form link has expired. Please contact the school administration for a new link."
@@ -87,7 +91,7 @@ export function PublicAdmissionFormPage() {
             submitMutation.mutate(
                 { token: token as string, data: payload },
                 {
-                    onSuccess: (resp: any) => {
+                    onSuccess: (resp: { data?: { applicationId?: string }; applicationId?: string }) => {
                         const appId = resp?.data?.applicationId || resp?.applicationId || "submitted";
                         localStorage.setItem(`admission_app_${token}`, appId);
                         
@@ -95,8 +99,8 @@ export function PublicAdmissionFormPage() {
                         toast.success("Application submitted successfully!");
                         resolve();
                     },
-                    onError: (error: any) => {
-                        toast.error(error.response?.data?.message || "Failed to submit application. Please check your inputs.");
+                    onError: (error: unknown) => {
+                        toast.error(getApiErrorMessage(error, "Failed to submit application. Please check your inputs."));
                         reject(error);
                     }
                 }
@@ -157,7 +161,7 @@ export function PublicAdmissionFormPage() {
                     </p>
                 </div>
 
-                <div className="bg-white dark:bg-zinc-950 rounded-2xl shadow-xl border border-purple-900/10 overflow-hidden" style={{ minHeight: '600px' }}>
+                <div className="bg-card rounded-2xl shadow-xl border border-border overflow-hidden" style={{ minHeight: '600px' }}>
                     <SharedAdmissionForm
                         isEdit={false}
                         isPublic={true}

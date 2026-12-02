@@ -464,6 +464,16 @@ export interface StudentEnrollment {
         section: string;
         academicYear: string;
         status: ClassroomStatus;
+        monitorMaleId?: string | null;
+        monitorFemaleId?: string | null;
+        roomNumber?: string | null;
+        buildingBlock?: string | null;
+        classTeacher?: {
+            account?: {
+                firstName?: string;
+                lastName?: string;
+            } | null;
+        } | null;
     };
     createdAt: string;
 }
@@ -501,6 +511,9 @@ export interface Student {
     feeQuota: FeeQuota;
     previousSchoolDetails: string | null;
     transferCertificateUrl: string | null;
+    birthCertificateUrl?: string | null;
+    nationalIdProofUrl?: string | null;
+    customFieldResponses?: Record<string, string | number | boolean | null | undefined>;
     status: StudentStatus;
     createdAt: string;
     updatedAt: string;
@@ -510,6 +523,7 @@ export interface Student {
         email: string;
         firstName: string;
         lastName: string;
+        phone?: string | null;
         isActive: boolean;
         lastLoginAt: string | null;
     };
@@ -718,7 +732,7 @@ export interface AdmissionApplication {
     bankMicrNumber?: string | null;
     
     // Custom Fields
-    customFieldResponses: Record<string, any>;
+    customFieldResponses: Record<string, string | number | boolean | null | undefined>;
     
     // System
     status: AdmissionStatus;

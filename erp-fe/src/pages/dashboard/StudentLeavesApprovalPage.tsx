@@ -24,6 +24,7 @@ import {
     SelectValue
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 interface StudentLeaveReview {
     id: string;
@@ -91,8 +92,8 @@ export default function StudentLeavesApprovalPage() {
             setRemark("");
             queryClient.invalidateQueries({ queryKey: ["student-leaves"] });
         },
-        onError: (err: any) => {
-            toast.error(err?.response?.data?.message || "Failed to process leave application.");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to process leave application."));
         },
     });
 

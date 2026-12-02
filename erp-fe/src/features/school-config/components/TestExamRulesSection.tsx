@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, Clock, Save, Loader2, Sparkles, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,17 +21,19 @@ interface Department {
     name: string;
 }
 
+interface TestExamFormState {
+    totalTests: number;
+    totalExams: number;
+    testFrequency: 'MONTHLY' | 'BI_MONTHLY' | 'QUARTERLY' | 'CUSTOM';
+    examFrequency: 'QUARTERLY' | 'TERM_WISE' | 'SEMESTER_WISE' | 'ANNUAL' | 'CUSTOM';
+    rulesDescription: string;
+}
+
 export function TestExamRulesSection() {
     const queryClient = useQueryClient();
-    const [selectedDeptId, setSelectedDeptId] = useState<string>("");
+    const [manualDeptId, setManualDeptId] = useState<string>("");
     const [academicYear, setAcademicYear] = useState<string>("2026-2027");
-
-    // Form state
-    const [totalTests, setTotalTests] = useState<number>(6);
-    const [totalExams, setTotalExams] = useState<number>(3);
-    const [testFrequency, setTestFrequency] = useState<'MONTHLY' | 'BI_MONTHLY' | 'QUARTERLY' | 'CUSTOM'>("MONTHLY");
-    const [examFrequency, setExamFrequency] = useState<'QUARTERLY' | 'TERM_WISE' | 'SEMESTER_WISE' | 'ANNUAL' | 'CUSTOM'>("QUARTERLY");
-    const [rulesDescription, setRulesDescription] = useState<string>("");
+    const [formDraft, setFormDraft] = useState<{ key: string; state: TestExamFormState } | null>(null);
 
     // Fetch departments
     const { data: departments = [], isLoading: isLoadingDepts } = useQuery({
@@ -41,12 +44,8 @@ export function TestExamRulesSection() {
         }
     });
 
-    // Auto-select first department
-    useEffect(() => {
-        if (departments.length > 0 && !selectedDeptId) {
-            setSelectedDeptId(departments[0].id);
-        }
-    }, [departments, selectedDeptId]);
+    const selectedDeptId = manualDeptId || departments[0]?.id || "";
+    const setSelectedDeptId = setManualDeptId;
 
     // Fetch existing rule for selected department
     const { data: rules = [], isLoading: isLoadingRules } = useQuery({
@@ -56,24 +55,34 @@ export function TestExamRulesSection() {
     });
 
     const activeRule: TestExamConfig | undefined = rules[0];
+    const ruleKey = `${selectedDeptId}__${academicYear}__${activeRule?.id ?? "default"}`;
 
-    // Populate form when active rule loads or changes
-    useEffect(() => {
-        if (activeRule) {
-            setTotalTests(activeRule.totalTestsPerYear);
-            setTotalExams(activeRule.totalExamsPerYear);
-            setTestFrequency(activeRule.testFrequency);
-            setExamFrequency(activeRule.examFrequency);
-            setRulesDescription(activeRule.rulesDescription || "");
-        } else {
-            // Default preset
-            setTotalTests(6);
-            setTotalExams(3);
-            setTestFrequency("MONTHLY");
-            setExamFrequency("QUARTERLY");
-            setRulesDescription("");
-        }
-    }, [activeRule, selectedDeptId]);
+    const baseFormState: TestExamFormState = activeRule
+        ? {
+              totalTests: activeRule.totalTestsPerYear,
+              totalExams: activeRule.totalExamsPerYear,
+              testFrequency: activeRule.testFrequency,
+              examFrequency: activeRule.examFrequency,
+              rulesDescription: activeRule.rulesDescription || "",
+          }
+        : {
+              totalTests: 6,
+              totalExams: 3,
+              testFrequency: "MONTHLY",
+              examFrequency: "QUARTERLY",
+              rulesDescription: "",
+          };
+
+    const currentForm = formDraft?.key === ruleKey ? formDraft.state : baseFormState;
+    const { totalTests, totalExams, testFrequency, examFrequency, rulesDescription } = currentForm;
+
+    const updateForm = (patch: Partial<TestExamFormState>) => {
+        setFormDraft({ key: ruleKey, state: { ...currentForm, ...patch } });
+    };
+    const setTotalTests = (val: number) => updateForm({ totalTests: val });
+    const setTotalExams = (val: number) => updateForm({ totalExams: val });
+    const setTestFrequency = (val: TestExamFormState["testFrequency"]) => updateForm({ testFrequency: val });
+    const setExamFrequency = (val: TestExamFormState["examFrequency"]) => updateForm({ examFrequency: val });
 
     const saveMutation = useMutation({
         mutationFn: async () => {
@@ -116,8 +125,8 @@ export function TestExamRulesSection() {
             queryClient.invalidateQueries({ queryKey: ["test-exam-rules"] });
             toast.success("Test & Exam configuration saved for department!");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to save configuration");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to save configuration"));
         }
     });
 
@@ -233,7 +242,7 @@ export function TestExamRulesSection() {
                                     </div>
                                     <div>
                                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Frequency Rule</label>
-                                        <Select value={testFrequency} onValueChange={(v: any) => setTestFrequency(v)}>
+                                        <Select value={testFrequency} onValueChange={(v) => setTestFrequency(v as TestExamFormState["testFrequency"])}>
                                             <SelectTrigger className="mt-1">
                                                 <SelectValue />
                                             </SelectTrigger>
@@ -279,7 +288,7 @@ export function TestExamRulesSection() {
                                     </div>
                                     <div>
                                         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Exam Cadence Pattern</label>
-                                        <Select value={examFrequency} onValueChange={(v: any) => setExamFrequency(v)}>
+                                        <Select value={examFrequency} onValueChange={(v) => setExamFrequency(v as TestExamFormState["examFrequency"])}>
                                             <SelectTrigger className="mt-1">
                                                 <SelectValue />
                                             </SelectTrigger>

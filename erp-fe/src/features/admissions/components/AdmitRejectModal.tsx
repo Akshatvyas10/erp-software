@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useUpdateApplicationStatus } from '../api/admissionApi';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 
 interface AdmitRejectModalProps {
     isOpen: boolean;
@@ -68,8 +69,8 @@ export function AdmitRejectModal({ isOpen, onClose, applicationId, studentName, 
                     setAdmissionNumber('');
                     setPassword('');
                 },
-                onError: (error: any) => {
-                    toast.error(error.response?.data?.message || `Failed to ${actionType} application`);
+                onError: (error: unknown) => {
+                    toast.error(getApiErrorMessage(error, `Failed to ${actionType} application`));
                 }
             }
         );

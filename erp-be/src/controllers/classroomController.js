@@ -1,5 +1,5 @@
 'use strict';
-import { Op } from 'sequelize';
+import { Op, fn, col } from 'sequelize';
 import db from '../models/index.js';
 const {
     Classroom, ClassroomStudent, ClassroomSubject, ClassroomPeriod,
@@ -100,10 +100,6 @@ const listClassrooms = async (req, res, next) => {
             where,
             include: [
                 {
-                    model: ClassroomStudent, as: 'enrollments', attributes: ['id'],
-                    required: false,
-                },
-                {
                     model: ClassroomSubject, as: 'subjects',
                     attributes: ['id', 'subjectId', 'teacherId'],
                     required: false,
@@ -143,10 +139,24 @@ const listClassrooms = async (req, res, next) => {
             order: [['name', 'ASC'], ['section', 'ASC']],
         });
 
+        // Compute student counts via single SQL GROUP BY aggregate (eliminates loading all enrollment rows)
+        const classroomIds = classrooms.map((c) => c.id);
+        const enrollmentCounts = classroomIds.length > 0
+            ? await ClassroomStudent.findAll({
+                where: { classroomId: { [Op.in]: classroomIds } },
+                attributes: ['classroomId', [fn('COUNT', col('id')), 'count']],
+                group: ['classroom_id'],
+                raw: true,
+            })
+            : [];
+        const countByClassroom = new Map(
+            enrollmentCounts.map((row) => [row.classroomId, Number(row.count || 0)])
+        );
+
         // Attach student count to each classroom
         const result = classrooms.map(c => {
             const plain = c.toJSON();
-            plain.studentCount = plain.enrollments?.length ?? 0;
+            plain.studentCount = countByClassroom.get(c.id) ?? 0;
             if (plain.academicClass?.department?.head) {
                 plain.academicClass.department.incharge = plain.academicClass.department.head;
             }

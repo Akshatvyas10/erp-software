@@ -58,7 +58,8 @@ export const createTemplate = async (req, res, next) => {
         return success(res, { template }, 'Template created successfully', 201);
     } catch (err) {
         if (err instanceof z.ZodError) {
-            return error(res, err.errors[0].message, 400);
+            const issues = err.issues || err.errors || [];
+            return error(res, issues[0]?.message || 'Validation failed', 400);
         }
         next(err);
     }
@@ -72,7 +73,8 @@ export const updateTemplate = async (req, res, next) => {
         return success(res, { template }, 'Template updated successfully');
     } catch (err) {
         if (err instanceof z.ZodError) {
-            return error(res, err.errors[0].message, 400);
+            const issues = err.issues || err.errors || [];
+            return error(res, issues[0]?.message || 'Validation failed', 400);
         }
         next(err);
     }

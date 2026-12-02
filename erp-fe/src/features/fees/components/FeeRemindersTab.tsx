@@ -124,29 +124,34 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
     queryFn: feeApi.getReminderSettings,
   });
 
-  const [localSettings, setLocalSettings] = useState({
-    enabled: false,
-    daysBeforeDue: '7, 3, 1',
-    remindBeforeExam: false,
-    defaultAdministrativeNote: '',
-  });
+  const serverSettings = React.useMemo(
+    () => ({
+      enabled: !!settingsData?.enabled,
+      daysBeforeDue: (settingsData?.daysBeforeDue || [7, 3, 1]).join(', '),
+      remindBeforeExam: !!settingsData?.remindBeforeExam,
+      defaultAdministrativeNote: settingsData?.defaultAdministrativeNote || '',
+    }),
+    [settingsData]
+  );
 
-  // Keep localSettings in sync when loaded
-  React.useEffect(() => {
-    if (settingsData) {
-      setLocalSettings({
-        enabled: !!settingsData.enabled,
-        daysBeforeDue: (settingsData.daysBeforeDue || [7, 3, 1]).join(', '),
-        remindBeforeExam: !!settingsData.remindBeforeExam,
-        defaultAdministrativeNote: settingsData.defaultAdministrativeNote || '',
-      });
-    }
-  }, [settingsData]);
+  const [settingsOverride, setSettingsOverride] = useState<typeof serverSettings | null>(null);
+  const localSettings = settingsOverride ?? serverSettings;
+  const setLocalSettings = (
+    updater:
+      | typeof serverSettings
+      | ((prev: typeof serverSettings) => typeof serverSettings)
+  ) => {
+    setSettingsOverride((prev) => {
+      const current = prev ?? serverSettings;
+      return typeof updater === 'function' ? updater(current) : updater;
+    });
+  };
 
   const updateSettingsMutation = useMutation({
     mutationFn: feeApi.updateReminderSettings,
     onSuccess: () => {
       toast.success('Reminder schedule & automation policies saved');
+      setSettingsOverride(null);
       setIsSettingsOpen(false);
       queryClient.invalidateQueries({ queryKey: queryKeys.fees.reminderSettings() });
     },
@@ -278,26 +283,26 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
         );
       case 'INACTIVE':
         return (
-          <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 gap-1 text-[11px]">
+          <Badge variant="outline" className="bg-muted text-muted-foreground border-border gap-1 text-[11px]">
             <UserX className="w-3 h-3" /> Inactive
           </Badge>
         );
       case 'NO_EMAIL':
         return (
-          <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 gap-1 text-[11px]">
+          <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 gap-1 text-[11px]">
             <Mail className="w-3 h-3" /> No Email
           </Badge>
         );
       case 'ALREADY_REMINDED_TODAY':
         return (
-          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 gap-1 text-[11px]">
+          <Badge variant="outline" className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20 gap-1 text-[11px]">
             <Clock className="w-3 h-3" /> Reminded Today
           </Badge>
         );
       case 'NO_DUE':
       default:
         return (
-          <Badge variant="outline" className="bg-slate-50 text-slate-500 border-slate-200 text-[11px]">
+          <Badge variant="outline" className="bg-muted text-muted-foreground border-border text-[11px]">
             No Due
           </Badge>
         );
@@ -799,12 +804,12 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
                           variant="outline"
                           className={`text-[10px] ${
                             log.status === 'SENT'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                               : log.status === 'SKIPPED'
-                              ? 'bg-slate-50 text-slate-600 border-slate-200'
+                              ? 'bg-muted text-muted-foreground border-border'
                               : log.status === 'FAILED'
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                              ? 'bg-destructive/10 text-destructive border-destructive/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                           }`}
                         >
                           {log.status}
@@ -913,19 +918,19 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
             </div>
 
             {/* Manual Trigger Test Button */}
-            <div className="p-3 bg-indigo-50/50 rounded-lg border border-indigo-100 flex items-center justify-between">
+            <div className="p-3 bg-primary/10 rounded-lg border border-primary/20 flex items-center justify-between">
               <div>
-                <p className="font-semibold text-indigo-950">Test Scheduler Run</p>
-                <p className="text-[11px] text-indigo-800/80">Trigger background check manually right now</p>
+                <p className="font-semibold text-foreground">Test Scheduler Run</p>
+                <p className="text-[11px] text-muted-foreground">Trigger background check manually right now</p>
               </div>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => triggerScheduledMutation.mutate()}
                 disabled={triggerScheduledMutation.isPending}
-                className="text-xs font-semibold gap-1 bg-white hover:bg-white"
+                className="text-xs font-semibold gap-1 bg-card hover:bg-muted"
               >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
                 {triggerScheduledMutation.isPending ? 'Running...' : 'Run Now'}
               </Button>
             </div>

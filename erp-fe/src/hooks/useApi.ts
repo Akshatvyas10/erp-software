@@ -5,14 +5,14 @@ import type { AxiosRequestConfig, AxiosError } from "axios";
 
 // ─── Standard Response Type ──────────────────────────────────────────────────
 // Adjust this to match your backend's standard JSON response wrapper
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
   data: T;
   message?: string;
   status?: string;
 }
 
 // ─── GET Hook ─────────────────────────────────────────────────────────────────
-export function useGet<TData = any, TError = AxiosError<ApiResponse>>(
+export function useGet<TData = unknown, TError = AxiosError<ApiResponse>>(
   key: string[],
   url: string,
   config?: AxiosRequestConfig,
@@ -30,7 +30,7 @@ export function useGet<TData = any, TError = AxiosError<ApiResponse>>(
 }
 
 // ─── POST Hook ────────────────────────────────────────────────────────────────
-export function usePost<TData = any, TVariables = any, TError = AxiosError<ApiResponse>>(
+export function usePost<TData = unknown, TVariables = unknown, TError = AxiosError<ApiResponse>>(
   url: string,
   options?: UseMutationOptions<TData, TError, TVariables>
 ) {
@@ -44,7 +44,7 @@ export function usePost<TData = any, TVariables = any, TError = AxiosError<ApiRe
 }
 
 // ─── PUT Hook ─────────────────────────────────────────────────────────────────
-export function usePut<TData = any, TVariables = any, TError = AxiosError<ApiResponse>>(
+export function usePut<TData = unknown, TVariables = unknown, TError = AxiosError<ApiResponse>>(
   url: string,
   options?: UseMutationOptions<TData, TError, TVariables>
 ) {
@@ -60,7 +60,7 @@ export function usePut<TData = any, TVariables = any, TError = AxiosError<ApiRes
 }
 
 // ─── DELETE Hook ──────────────────────────────────────────────────────────────
-export function useDelete<TData = any, TVariables = any, TError = AxiosError<ApiResponse>>(
+export function useDelete<TData = unknown, TVariables = unknown, TError = AxiosError<ApiResponse>>(
   url: string,
   options?: UseMutationOptions<TData, TError, TVariables>
 ) {

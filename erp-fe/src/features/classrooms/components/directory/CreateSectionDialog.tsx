@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,8 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from "@/components/ui/select";
 import api from "@/lib/api";
-import { CLASSROOM_SECTIONS, type AcademicClass } from "@/types/erp";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+import { CLASSROOM_SECTIONS, type AcademicClass, type Teacher } from "@/types/erp";
 import { getBuildingBlocks, getClassroomRooms } from "@/features/school-config/api/classroomConfigApi";
 import { fetchCurrentAcademicYear } from "@/features/school-config/api/academicYearApi";
 
@@ -28,8 +29,8 @@ const sectionSchema = z.object({
     roomId: z.string().optional(),
     roomNumber: z.string().optional(),
     classTeacherId: z.string().uuid("Invalid Teacher").optional().or(z.literal("")),
-    maxCapacity: z.coerce.number().min(1).default(40),
-    status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),
+    maxCapacity: z.number().min(1),
+    status: z.enum(["ACTIVE", "INACTIVE"]),
 });
 
 type SectionFormValues = z.infer<typeof sectionSchema>;
@@ -52,7 +53,7 @@ export function CreateSectionDialog({
     const qc = useQueryClient();
 
     const form = useForm<SectionFormValues>({
-        resolver: zodResolver(sectionSchema) as any,
+        resolver: zodResolver(sectionSchema),
         defaultValues: {
             classId: preSelectedClass?.id || "",
             section: "A",
@@ -88,7 +89,7 @@ export function CreateSectionDialog({
         }
     }, [preSelectedClass, form]);
 
-    const selectedBlockId = form.watch("blockId");
+    const selectedBlockId = useWatch({ control: form.control, name: "blockId" });
 
     const { data: blocks = [] } = useQuery({
         queryKey: ["buildingBlocks"],
@@ -102,7 +103,7 @@ export function CreateSectionDialog({
         enabled: open && !!selectedBlockId,
     });
 
-    const { data: teachers = [] } = useQuery({
+    const { data: teachers = [] } = useQuery<Teacher[]>({
         queryKey: ["teachersList"],
         queryFn: async () => {
             const { data } = await api.get("/teachers?limit=100");
@@ -131,8 +132,8 @@ export function CreateSectionDialog({
             form.reset();
             if (onSuccess) onSuccess();
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || "Failed to create section");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create section"));
         }
     });
 
@@ -149,10 +150,10 @@ export function CreateSectionDialog({
             maxWidth="sm:max-w-lg"
         >
             <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit as any)} className="space-y-4 pt-1">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-1">
                     {/* Class Selector */}
                     <FormField
-                        control={form.control as any}
+                        control={form.control}
                         name="classId"
                         render={({ field }) => (
                             <FormItem>
@@ -181,7 +182,7 @@ export function CreateSectionDialog({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {/* Section Letter */}
                         <FormField
-                            control={form.control as any}
+                            control={form.control}
                             name="section"
                             render={({ field }) => (
                                 <FormItem>
@@ -205,7 +206,7 @@ export function CreateSectionDialog({
 
                         {/* Academic Year */}
                         <FormField
-                            control={form.control as any}
+                            control={form.control}
                             name="academicYear"
                             render={({ field }) => (
                                 <FormItem>
@@ -222,7 +223,7 @@ export function CreateSectionDialog({
                     {/* Infrastructure (Block & Room) */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <FormField
-                            control={form.control as any}
+                            control={form.control}
                             name="blockId"
                             render={({ field }) => (
                                 <FormItem>
@@ -245,7 +246,7 @@ export function CreateSectionDialog({
                         />
 
                         <FormField
-                            control={form.control as any}
+                            control={form.control}
                             name="roomId"
                             render={({ field }) => (
                                 <FormItem>
@@ -284,7 +285,7 @@ export function CreateSectionDialog({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {/* Class Teacher (Optional) */}
                         <FormField
-                            control={form.control as any}
+                            control={form.control}
                             name="classTeacherId"
                             render={({ field }) => (
                                 <FormItem>
@@ -305,7 +306,7 @@ export function CreateSectionDialog({
                                             <SelectItem value="NONE" className="text-muted-foreground italic">
                                                 None / Assign Later
                                             </SelectItem>
-                                            {teachers.map((t: any) => (
+                                            {teachers.map((t) => (
                                                 <SelectItem key={t.id} value={t.id}>
                                                     {t.account?.firstName} {t.account?.lastName}
                                                 </SelectItem>
@@ -319,13 +320,23 @@ export function CreateSectionDialog({
 
                         {/* Max Capacity */}
                         <FormField
-                            control={form.control as any}
+                            control={form.control}
                             name="maxCapacity"
                             render={({ field }) => (
                                 <FormItem>
                                     <FormLabel className="text-xs font-bold text-foreground">Student Capacity</FormLabel>
                                     <FormControl>
-                                        <Input type="number" min={1} max={150} {...field} className="h-9 text-xs rounded-xl" />
+                                        <Input
+                                            type="number"
+                                            min={1}
+                                            max={150}
+                                            value={field.value}
+                                            onChange={(e) => field.onChange(Number(e.target.value) || 0)}
+                                            onBlur={field.onBlur}
+                                            name={field.name}
+                                            ref={field.ref}
+                                            className="h-9 text-xs rounded-xl"
+                                        />
                                     </FormControl>
                                     <FormMessage className="text-[11px]" />
                                 </FormItem>

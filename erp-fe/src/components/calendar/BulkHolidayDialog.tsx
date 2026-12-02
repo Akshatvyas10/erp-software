@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CalendarIcon, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '../../lib/utils';
+import { getApiErrorMessage } from '../../lib/errorUtils';
 import { Button } from '../ui/button';
 import { Calendar } from '../ui/calendar';
 import { ResponsiveModal } from '../common/ResponsiveModal';
@@ -28,16 +29,20 @@ import { toast } from 'sonner';
 import { useBulkGenerateHolidays } from '../../hooks/useEvents';
 
 const formSchema = z.object({
-    sessionStartDate: z.date({ message: "Start date is required." }),
-    sessionEndDate: z.date({ message: "End date is required." }),
-    saturdayRule: z.enum(['NONE', 'ALL', 'SECOND_FOURTH', 'HALF_DAY']).default('NONE'),
-    sundayRule: z.enum(['NONE', 'ALL']).default('ALL'),
-}).refine(data => data.sessionStartDate < data.sessionEndDate, {
-    message: "End date must be after start date",
-    path: ["sessionEndDate"]
-});
+    sessionStartDate: z.date().optional().refine((d): d is Date => d instanceof Date, { message: "Start date is required." }),
+    sessionEndDate: z.date().optional().refine((d): d is Date => d instanceof Date, { message: "End date is required." }),
+    saturdayRule: z.enum(['NONE', 'ALL', 'SECOND_FOURTH', 'HALF_DAY']),
+    sundayRule: z.enum(['NONE', 'ALL']),
+}).refine(
+    (data) => Boolean(data.sessionStartDate && data.sessionEndDate && data.sessionStartDate < data.sessionEndDate),
+    {
+        message: "End date must be after start date",
+        path: ["sessionEndDate"]
+    }
+);
 
-type FormValues = z.input<typeof formSchema>;
+type FormInputValues = z.input<typeof formSchema>;
+type FormOutputValues = z.output<typeof formSchema>;
 
 interface BulkHolidayDialogProps {
     open: boolean;
@@ -61,14 +66,12 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
 
     const storedVals = getStoredValues();
 
-    const form = useForm<FormValues>({
+    const form = useForm<FormInputValues, unknown, FormOutputValues>({
         resolver: zodResolver(formSchema),
         defaultValues: {
             saturdayRule: storedVals?.saturdayRule || 'NONE',
             sundayRule: storedVals?.sundayRule || 'ALL',
-            // @ts-ignore
             sessionStartDate: storedVals?.sessionStartDate ? new Date(storedVals.sessionStartDate) : undefined,
-            // @ts-ignore
             sessionEndDate: storedVals?.sessionEndDate ? new Date(storedVals.sessionEndDate) : undefined,
         },
     });
@@ -79,15 +82,14 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
             form.reset({
                 saturdayRule: stored?.saturdayRule || 'NONE',
                 sundayRule: stored?.sundayRule || 'ALL',
-                // @ts-ignore
                 sessionStartDate: stored?.sessionStartDate ? new Date(stored.sessionStartDate) : undefined,
-                // @ts-ignore
                 sessionEndDate: stored?.sessionEndDate ? new Date(stored.sessionEndDate) : undefined,
             });
         }
     }, [open, form]);
 
-    const onSubmit = (data: FormValues) => {
+    const onSubmit = (data: FormOutputValues) => {
+        if (!data.sessionStartDate || !data.sessionEndDate) return;
         generateHolidays(
             {
                 sessionStartDate: data.sessionStartDate.toISOString(),
@@ -101,8 +103,8 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                     toast.success(res.message || 'Holidays generated successfully');
                     onOpenChange(false);
                 },
-                onError: (err: any) => {
-                    toast.error(err.response?.data?.message || 'Failed to generate holidays');
+                onError: (err: unknown) => {
+                    toast.error(getApiErrorMessage(err, 'Failed to generate holidays'));
                 },
             }
         );
@@ -111,8 +113,8 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
     const labelCls = "text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 text-foreground";
     const inputCls = "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
-    const startDateVal = form.watch("sessionStartDate");
-    const endDateVal = form.watch("sessionEndDate");
+    const startDateVal = useWatch({ control: form.control, name: "sessionStartDate" });
+    const endDateVal = useWatch({ control: form.control, name: "sessionEndDate" });
     const previewYearName = startDateVal && endDateVal && startDateVal < endDateVal
         ? (startDateVal.getFullYear() === endDateVal.getFullYear()
             ? `${startDateVal.getFullYear()}`
@@ -151,7 +153,7 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                                                     type="button"
                                                     variant={"outline"}
                                                     className={cn(
-                                                        "w-full h-9 pl-3 text-left font-normal border-none bg-zinc-100 dark:bg-zinc-900/50 focus-visible:ring-1 focus-visible:ring-ring",
+                                                        "w-full h-9 pl-3 text-left font-normal border border-border/50 bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring",
                                                         !field.value && "text-muted-foreground"
                                                     )}
                                                 >
@@ -185,7 +187,7 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                                                     type="button"
                                                     variant={"outline"}
                                                     className={cn(
-                                                        "w-full h-9 pl-3 text-left font-normal border-none bg-zinc-100 dark:bg-zinc-900/50 focus-visible:ring-1 focus-visible:ring-ring",
+                                                        "w-full h-9 pl-3 text-left font-normal border border-border/50 bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring",
                                                         !field.value && "text-muted-foreground"
                                                     )}
                                                 >
@@ -215,7 +217,7 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                                 <FormLabel className={labelCls}>Sundays</FormLabel>
                                 <Select onValueChange={field.onChange} defaultValue={field.value}>
                                     <FormControl>
-                                        <SelectTrigger className={cn(inputCls, "bg-zinc-100 dark:bg-zinc-900/50 border-none")}>
+                                        <SelectTrigger className={cn(inputCls, "bg-muted/50 border border-border/50")}>
                                             <SelectValue placeholder="Select Sunday rule" />
                                         </SelectTrigger>
                                     </FormControl>
@@ -233,7 +235,7 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                                 <FormLabel className={labelCls}>Saturdays</FormLabel>
                                 <Select onValueChange={field.onChange} defaultValue={field.value}>
                                     <FormControl>
-                                        <SelectTrigger className={cn(inputCls, "bg-zinc-100 dark:bg-zinc-900/50 border-none")}>
+                                        <SelectTrigger className={cn(inputCls, "bg-muted/50 border border-border/50")}>
                                             <SelectValue placeholder="Select Saturday rule" />
                                         </SelectTrigger>
                                     </FormControl>

@@ -53,8 +53,9 @@ export const PrintReceiptModal: React.FC<PrintReceiptModalProps> = ({
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
       toast.success(`${format === '80mm' ? '80mm POS Thermal' : 'A4 Voucher'} PDF generated successfully`);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to generate receipt PDF');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'Failed to generate receipt PDF');
     } finally {
       setDownloadingFormat(null);
     }

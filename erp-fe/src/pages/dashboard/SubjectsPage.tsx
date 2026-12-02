@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ const subjectSchema = z.object({
     name: z.string().min(2, "Name is required").max(100),
     type: z.enum(["THEORY", "PRACTICAL", "LAB", "ELECTIVE"]),
     description: z.string().optional(),
-    isActive: z.boolean().default(true),
+    isActive: z.boolean(),
 });
 type SubjectFormValues = z.infer<typeof subjectSchema>;
 
@@ -67,7 +68,7 @@ function SubjectFormDialog({ open, onOpenChange, editTarget, onSuccess }: Subjec
     const isEdit = !!editTarget;
 
     const form = useForm<SubjectFormValues>({
-        resolver: zodResolver(subjectSchema) as any,
+        resolver: zodResolver(subjectSchema),
         defaultValues: {
             code: editTarget?.code || "",
             name: editTarget?.name || "",
@@ -89,8 +90,8 @@ function SubjectFormDialog({ open, onOpenChange, editTarget, onSuccess }: Subjec
             form.reset();
             onSuccess();
             onOpenChange(false);
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || `Failed to ${isEdit ? "update" : "create"} subject`);
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, `Failed to ${isEdit ? "update" : "create"} subject`));
         }
     };
 

@@ -1,32 +1,62 @@
+'use strict';
+
 import express from 'express';
-const router = express.Router();
-import { body, param } from 'express-validator';
+import { z } from 'zod';
 import * as C from '../controllers/subjectController.js';
 import authenticate from '../middlewares/authenticate.js';
-import validate from '../middlewares/validate.js';
+import { requirePermission } from '../middlewares/authorize.js';
+import attachTenantContext from '../middlewares/tenantContext.js';
+import validateZod from '../middlewares/zodValidator.js';
 
-router.use(authenticate);
+const router = express.Router();
 
-const isUUID = (name) => param(name).isUUID().withMessage(`${name} must be a UUID`);
+router.use(authenticate, attachTenantContext);
 
-router.get('/', C.getAllSubjects);
+const idParamSchema = z.object({ id: z.string().uuid('id must be a valid UUID') });
+const subjectTypeEnum = z.enum(['THEORY', 'PRACTICAL', 'LAB', 'ELECTIVE']);
 
-router.get('/:id', [isUUID('id')], validate, C.getSubjectById);
+const createSubjectSchema = z.object({
+    code: z.string().trim().min(1).max(30).optional(),
+    name: z.string().trim().min(1, 'Subject name is required').max(120),
+    type: subjectTypeEnum,
+    description: z.string().trim().max(1000).optional().nullable(),
+    isActive: z.boolean().optional(),
+});
 
-router.post('/',
-    [
-        body('name').trim().notEmpty(),
-        body('type').isIn(['THEORY', 'PRACTICAL', 'LAB', 'ELECTIVE'])
-    ],
-    validate, C.createSubject);
+const updateSubjectSchema = createSubjectSchema.partial();
 
-router.put('/:id',
-    [
-        isUUID('id'),
-        body('type').optional().isIn(['THEORY', 'PRACTICAL', 'LAB', 'ELECTIVE'])
-    ],
-    validate, C.updateSubject);
+router.get(
+    '/',
+    requirePermission('subjects', 'read'),
+    C.getAllSubjects
+);
 
-router.delete('/:id', [isUUID('id')], validate, C.deleteSubject);
+router.get(
+    '/:id',
+    requirePermission('subjects', 'read'),
+    validateZod({ params: idParamSchema }),
+    C.getSubjectById
+);
+
+router.post(
+    '/',
+    requirePermission('subjects', 'create'),
+    validateZod({ body: createSubjectSchema }),
+    C.createSubject
+);
+
+router.put(
+    '/:id',
+    requirePermission('subjects', 'update'),
+    validateZod({ params: idParamSchema, body: updateSubjectSchema }),
+    C.updateSubject
+);
+
+router.delete(
+    '/:id',
+    requirePermission('subjects', 'delete'),
+    validateZod({ params: idParamSchema }),
+    C.deleteSubject
+);
 
 export default router;

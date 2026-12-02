@@ -22,9 +22,14 @@ import {
     feeStructureStatusSchema,
     invoiceQuerySchema,
     defaultersQuerySchema,
+    onlineCreateOrderSchema,
+    onlineVerifyPaymentSchema,
 } from '../schemas/fee.schema.js';
 
 const router = express.Router();
+
+// ─── Public Gateway Webhook (Authenticated via HMAC-SHA256 rawBody signature) ─
+router.post('/online/webhook', onlinePaymentController.handleWebhook);
 
 router.use(authenticate);
 
@@ -149,18 +154,15 @@ router.post(
 router.post(
     '/online/create-order',
     requirePermission('fees', 'read'),
+    validateZod({ body: onlineCreateOrderSchema }),
     onlinePaymentController.createPaymentOrder
 );
 
 router.post(
     '/online/verify-payment',
     requirePermission('fees', 'read'),
+    validateZod({ body: onlineVerifyPaymentSchema }),
     onlinePaymentController.verifyPayment
-);
-
-router.post(
-    '/online/webhook',
-    onlinePaymentController.handleWebhook
 );
 
 router.get(

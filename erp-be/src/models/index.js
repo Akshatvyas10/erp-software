@@ -57,6 +57,7 @@ import FeePaymentReversal from './FeePaymentReversal.js';
 import FeeRefund from './FeeRefund.js';
 import FeeReminderLog from './FeeReminderLog.js';
 import { Vehicle, TransportRoute } from './Transport.js';
+import StudentProfileCorrectionRequest from './StudentProfileCorrectionRequest.js';
 
 const PermissionAuditLog = PermissionAuditLogInit(sequelize);
 
@@ -408,6 +409,13 @@ Student.hasMany(FeeReminderLog, { foreignKey: 'studentId', as: 'feeReminders' })
 FeeReminderLog.belongsTo(Classroom, { foreignKey: 'classroomId', as: 'classroom' });
 FeeReminderLog.belongsTo(User, { foreignKey: 'sentById', as: 'sentBy' });
 
+// ─── StudentProfileCorrectionRequest Associations ─────────────────────────────
+Student.hasMany(StudentProfileCorrectionRequest, { foreignKey: 'studentId', as: 'correctionRequests', onDelete: 'CASCADE' });
+StudentProfileCorrectionRequest.belongsTo(Student, { foreignKey: 'studentId', as: 'student' });
+StudentProfileCorrectionRequest.belongsTo(User, { foreignKey: 'requestedByUserId', as: 'requestedBy' });
+StudentProfileCorrectionRequest.belongsTo(User, { foreignKey: 'reviewedByUserId', as: 'reviewedBy' });
+StudentProfileCorrectionRequest.belongsTo(AcademicYear, { foreignKey: 'academicYearId', as: 'academicYear' });
+
 const db = {
     sequelize,
     Role,
@@ -467,6 +475,7 @@ const db = {
     FeeReminderLog,
     Vehicle,
     TransportRoute,
+    StudentProfileCorrectionRequest,
 };
 
 export default db;
@@ -529,4 +538,5 @@ export {
     FeeReminderLog,
     Vehicle,
     TransportRoute,
+    StudentProfileCorrectionRequest,
 };

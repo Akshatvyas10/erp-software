@@ -2,6 +2,8 @@ import feeService from '../services/fee.service.js';
 import { success } from '../utils/apiResponse.js';
 import { assertStudentOwnership, getAccessibleStudentIdsForUser } from '../utils/studentOwnership.js';
 import { generateReceiptPdfStream } from '../utils/receiptPdf.js';
+import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
+import logger from '../utils/logger.js';
 import db from '../models/index.js';
 const { SchoolConfig } = db;
 
@@ -221,19 +223,13 @@ export const downloadReceiptPdf = async (req, res, next) => {
 
         const schoolConfig = (await SchoolConfig.findOne()) || {};
 
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader(
-            'Content-Disposition',
-            `attachment; filename="Receipt_${receipt.receiptNumber || id}_${format}.pdf"`
-        );
-
         const docStream = generateReceiptPdfStream({
             receipt,
             schoolConfig,
             format,
         });
 
-        docStream.pipe(res);
+        streamPdfResponse(res, docStream, `Receipt_${receipt.receiptNumber || id}_${format}.pdf`, next);
     } catch (err) {
         next(err);
     }
@@ -258,11 +254,10 @@ export const getStudentFeeLedger = async (req, res, next) => {
         const ledger = await feeService.getStudentFeeLedger(studentId, { academicYearId });
         return success(res, ledger, 'Student fee ledger retrieved successfully');
     } catch (err) {
-        console.error("getStudentFeeLedger failed:", {
+        logger.error('getStudentFeeLedger failed', {
             message: err.message,
             pgCode: err.original?.code,
-            pgDetail: err.original?.detail,
-            sql: err.sql,
+            studentId: req.params.studentId,
         });
         next(err);
     }
@@ -333,11 +328,9 @@ export const getFeeReminderLogs = async (req, res, next) => {
         });
         return success(res, logs, 'Fee reminder logs retrieved successfully');
     } catch (err) {
-        console.error("getFeeReminderLogs failed:", {
+        logger.error('getFeeReminderLogs failed', {
             message: err.message,
             pgCode: err.original?.code,
-            pgDetail: err.original?.detail,
-            sql: err.sql,
         });
         next(err);
     }

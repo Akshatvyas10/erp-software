@@ -1,18 +1,27 @@
+'use strict';
+
 import express from 'express';
-const router = express.Router();
+import { z } from 'zod';
 import * as departmentController from '../controllers/departmentController.js';
 import authenticate from '../middlewares/authenticate.js';
 import { requirePermission } from '../middlewares/authorize.js';
+import attachTenantContext from '../middlewares/tenantContext.js';
+import validateZod from '../middlewares/zodValidator.js';
 
-router.use(authenticate);
+const router = express.Router();
 
-router.get('/', departmentController.listDepartments);
-// Optionally require specific permissions to manage departments, here we can just use teacher permissions for now or a general admin check
-// Since this is ERP we might just check if they are logged in or have 'teachers:read/write'
-// I'll keep it simple: any authenticated user can view list (useful for dropdowns)
-// But to create/update they might need 'teachers:create' permission as a proxy for HR/Admin
-router.post('/', requirePermission('teachers', 'create'), departmentController.createDepartment);
-router.put('/:id', requirePermission('teachers', 'update'), departmentController.updateDepartment);
-router.delete('/:id', requirePermission('teachers', 'delete'), departmentController.deleteDepartment);
+const idParam = z.object({ id: z.string().uuid('Invalid department ID') });
+const departmentBody = z.object({
+    name: z.string().trim().min(1, 'Department name is required').max(120),
+    headId: z.string().uuid().optional().nullable(),
+    inchargeId: z.string().uuid().optional().nullable(),
+});
+
+router.use(authenticate, attachTenantContext);
+
+router.get('/', requirePermission('departments', 'read'), departmentController.listDepartments);
+router.post('/', requirePermission('teachers', 'create'), validateZod({ body: departmentBody }), departmentController.createDepartment);
+router.put('/:id', requirePermission('teachers', 'update'), validateZod({ params: idParam, body: departmentBody.partial() }), departmentController.updateDepartment);
+router.delete('/:id', requirePermission('teachers', 'delete'), validateZod({ params: idParam }), departmentController.deleteDepartment);
 
 export default router;

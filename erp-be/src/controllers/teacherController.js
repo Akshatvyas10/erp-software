@@ -225,12 +225,19 @@ const getTeacher = async (req, res, next) => {
     } catch (err) { next(err); }
 };
 
-// Auto-generate helper using sequences
+// Auto-generate helper using sequences (strictly allowlisted sequence identifiers)
+const ALLOWED_TEACHER_SEQUENCES = new Set(['teacher_id_seq', 'employee_num_seq']);
 const generateNextTeacherCode = async (seqName, prefix, transaction) => {
+    if (!ALLOWED_TEACHER_SEQUENCES.has(seqName)) {
+        throw new Error(`Invalid sequence name: ${seqName}`);
+    }
     let uniqueFound = false;
     let code = '';
     while (!uniqueFound) {
-        const [results] = await Teacher.sequelize.query(`SELECT nextval('${seqName}') as seq`, { transaction });
+        const [results] = await Teacher.sequelize.query('SELECT nextval(:seqName) as seq', {
+            replacements: { seqName },
+            transaction,
+        });
         const candidate = `${prefix}-${String(results[0].seq).padStart(5, '0')}`;
         const exists = await Teacher.findOne({
             where: prefix === 'TCH' ? { teacherId: candidate } : { employeeNumber: candidate },

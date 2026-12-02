@@ -9,8 +9,17 @@ import {
     Award,
     Calendar,
     ArrowUpRight,
+    LayoutGrid,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+
+interface PortalHomeworkSummary {
+    id: string;
+    title: string;
+    dueDate?: string;
+    subject?: { name?: string };
+    submissions?: Array<{ id: string }>;
+}
 
 export default function StudentDashboard() {
     const { data: profileData } = useQuery({
@@ -40,9 +49,9 @@ export default function StudentDashboard() {
     const student = profileData?.student;
     const classroom = profileData?.classroom;
     const stats = attendanceData?.stats;
-    const homeworks = homeworkData?.homeworks || [];
+    const homeworks: PortalHomeworkSummary[] = homeworkData?.homeworks || [];
 
-    const pendingHomeworks = homeworks.filter((hw: any) => !hw.submissions || hw.submissions.length === 0);
+    const pendingHomeworks = homeworks.filter((hw) => !hw.submissions || hw.submissions.length === 0);
 
     return (
         <div className="space-y-6">
@@ -147,7 +156,7 @@ export default function StudentDashboard() {
                     </div>
 
                     <div className="space-y-2.5">
-                        {homeworks.slice(0, 3).map((hw: any) => (
+                        {homeworks.slice(0, 3).map((hw) => (
                             <div key={hw.id} className="p-3 rounded-xl border border-border/60 bg-muted/20 flex items-center justify-between gap-3">
                                 <div>
                                     <p className="text-xs font-bold text-foreground">{hw.title}</p>
@@ -179,8 +188,19 @@ export default function StudentDashboard() {
 
                     <div className="grid grid-cols-2 gap-3">
                         <Link
+                            to="/portal/classroom"
+                            className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 hover:bg-primary/10 transition-colors flex flex-col justify-between gap-3 col-span-2 sm:col-span-1"
+                        >
+                            <LayoutGrid className="h-5 w-5 text-primary" />
+                            <div>
+                                <p className="text-xs font-bold text-foreground">My Classroom</p>
+                                <p className="text-[10px] text-muted-foreground">{classroom?.name ? `${classroom.name} (Sec ${classroom.section || 'A'})` : 'Class portal & peers'}</p>
+                            </div>
+                        </Link>
+
+                        <Link
                             to="/portal/timetable"
-                            className="p-3.5 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/40 transition-colors flex flex-col justify-between gap-3"
+                            className="p-3.5 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/40 transition-colors flex flex-col justify-between gap-3 col-span-2 sm:col-span-1"
                         >
                             <Calendar className="h-5 w-5 text-blue-600" />
                             <div>

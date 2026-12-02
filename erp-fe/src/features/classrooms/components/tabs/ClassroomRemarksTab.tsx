@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAuth, usePermissions } from "@/store/hooks";
 import type { ClassroomEnrollment } from "@/types/erp";
 
@@ -23,6 +24,7 @@ export interface ClassroomRemarkItem {
     classroomId: string;
     studentId: string;
     teacherId?: string | null;
+    createdById?: string | null;
     teacherName: string;
     type: "Homework" | "Academic" | "Behavior" | "General";
     remark: string;
@@ -123,9 +125,8 @@ export function ClassroomRemarksTab({
             setFormRemark("");
             setFormHomeworkId("");
         },
-        onError: (err: any) => {
-            const msg = err.response?.data?.message || err.response?.data?.errors?.[0]?.message || "Failed to add remark";
-            toast.error(msg);
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to add remark"));
         },
     });
 
@@ -139,8 +140,8 @@ export function ClassroomRemarksTab({
             qc.invalidateQueries({ queryKey: ["classroom-remarks", classroomId] });
             setDeleteId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete remark");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete remark"));
         },
     });
 
@@ -249,7 +250,7 @@ export function ClassroomRemarksTab({
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
                                         <Label className="text-xs font-semibold">Remark Category</Label>
-                                        <Select value={formType} onValueChange={(val: any) => setFormType(val)}>
+                                        <Select value={formType} onValueChange={(val) => setFormType(val as "Homework" | "Academic" | "Behavior" | "General")}>
                                             <SelectTrigger className="mt-1 rounded-xl text-xs">
                                                 <SelectValue />
                                             </SelectTrigger>
@@ -270,7 +271,7 @@ export function ClassroomRemarksTab({
                                             </SelectTrigger>
                                             <SelectContent className="rounded-xl max-h-48">
                                                 <SelectItem value="" className="text-xs">None (General)</SelectItem>
-                                                {homeworks.map((hw: any) => (
+                                                {(homeworks as Array<{ id: string; title: string; subject?: { name?: string } }>).map((hw) => (
                                                     <SelectItem key={hw.id} value={hw.id} className="text-xs truncate max-w-[200px]">
                                                         {hw.title} ({hw.subject?.name || "Subject"})
                                                     </SelectItem>
@@ -390,7 +391,7 @@ export function ClassroomRemarksTab({
                         const canDelete =
                             canManageRemarks ||
                             hasRole("super_admin", "admin") ||
-                            (user && (rem as any).createdById === user.id);
+                            (user && rem.createdById === user.id);
 
                         return (
                             <div

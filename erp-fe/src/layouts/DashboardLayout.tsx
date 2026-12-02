@@ -11,17 +11,20 @@ import { initializeSocket, disconnectSocket } from "@/lib/socket";
 import { useAppSelector } from "@/store/hooks";
 
 export default function DashboardLayout() {
-    const [mobileOpen, setMobileOpen] = useState(false);
+    const [mobileOpenState, setMobileOpenState] = useState<{ open: boolean; pathname: string }>({
+        open: false,
+        pathname: "",
+    });
     const [isCollapsed, setIsCollapsed] = useState(false);
     const location = useLocation();
 
     const [showBreadcrumb, setShowBreadcrumb] = useState(true);
     const [lastScrollY, setLastScrollY] = useState(0);
 
-    // Close mobile sidebar on route change
-    useEffect(() => {
-        setMobileOpen(false);
-    }, [location.pathname]);
+    const mobileOpen = mobileOpenState.open && mobileOpenState.pathname === location.pathname;
+    const setMobileOpen = (open: boolean) => {
+        setMobileOpenState({ open, pathname: location.pathname });
+    };
 
     const token = useAppSelector((state) => state.auth.token);
 

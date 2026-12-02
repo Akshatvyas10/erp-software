@@ -98,20 +98,34 @@ export class ClassroomService {
         const eligibleStudents = [];
         const failingStudents = [];
 
-        for (const enr of enrollments) {
-            const student = enr.student;
-            if (!student || student.status !== 'ACTIVE') continue;
+        const activeStudents = enrollments
+            .map((enr) => ({ enr, student: enr.student }))
+            .filter(({ student }) => student && student.status === 'ACTIVE');
 
-            // Fetch exams in this classroom
-            const examResults = await ExamResult.findAll({
-                where: { studentId: student.id },
+        // Batch-load all exam results for this classroom in 1 query (eliminates N+1)
+        const activeStudentIds = activeStudents.map(({ student }) => student.id);
+        const allExamResults = activeStudentIds.length > 0
+            ? await ExamResult.findAll({
+                where: { studentId: { [Op.in]: activeStudentIds } },
                 include: [{
                     model: Exam,
                     as: 'exam',
                     where: { classroomId },
                     include: [{ model: Subject, as: 'subject', attributes: ['id', 'name', 'code'] }]
                 }]
-            });
+            })
+            : [];
+
+        const resultsByStudent = new Map();
+        for (const er of allExamResults) {
+            if (!resultsByStudent.has(er.studentId)) {
+                resultsByStudent.set(er.studentId, []);
+            }
+            resultsByStudent.get(er.studentId).push(er);
+        }
+
+        for (const { enr, student } of activeStudents) {
+            const examResults = resultsByStudent.get(student.id) || [];
 
             let totalMarksObtained = 0;
             let totalMaxMarks = 0;

@@ -3,14 +3,19 @@ import { Card } from '@/components/ui/card';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Users, UserCheck, UserX, AlertTriangle } from 'lucide-react';
 
+interface AttendanceChartItem {
+    studentId?: string;
+    status: string;
+}
+
 interface AttendanceChartProps {
-    attendance: any[];
+    attendance: AttendanceChartItem[];
 }
 
 export function AttendanceChart({ attendance }: AttendanceChartProps) {
     // Deduplicate attendance records by studentId (keeping the latest record) to guarantee accurate summary
     const uniqueAttendance = useMemo(() => {
-        const studentMap = new Map<string, any>();
+        const studentMap = new Map<string, AttendanceChartItem>();
         attendance.forEach(record => {
             if (record.studentId) {
                 studentMap.set(record.studentId, record);

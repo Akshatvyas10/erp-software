@@ -19,7 +19,7 @@ import { format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 import type { User, Role } from "@/types/erp";
 
-export const userSchema = z.object({
+const userSchema = z.object({
     email: z.string().email("Valid email required"),
     password: z.string().min(8, "Min 8 characters").optional().or(z.literal("")),
     firstName: z.string().min(1, "First name required"),
@@ -39,9 +39,28 @@ interface UserFormDialogProps {
 }
 
 export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSuccess }: UserFormDialogProps) {
-    const [showPw, setShowPw] = useState(false);
-    const [selectedRoles, setSelectedRoles] = useState<number[]>([]);
+    const [pwState, setPwState] = useState<{ key: string; show: boolean } | null>(null);
+    const [roleSelection, setRoleSelection] = useState<{ key: string; ids: number[] } | null>(null);
     const [isDobOpen, setIsDobOpen] = useState(false);
+    const selectionKey = `${isOpen}-${editUser?.id ?? "new"}`;
+    const showPw = pwState?.key === selectionKey ? pwState.show : false;
+    const setShowPw = (updater: boolean | ((prev: boolean) => boolean)) => {
+        setPwState(prev => {
+            const current = prev?.key === selectionKey ? prev.show : false;
+            const nextShow = typeof updater === "function" ? updater(current) : updater;
+            return { key: selectionKey, show: nextShow };
+        });
+    };
+    const selectedRoles = roleSelection?.key === selectionKey
+        ? roleSelection.ids
+        : (editUser?.Roles ?? []).map(r => r.id);
+    const setSelectedRoles = (updater: number[] | ((prev: number[]) => number[])) => {
+        setRoleSelection(prev => {
+            const current = prev?.key === selectionKey ? prev.ids : (editUser?.Roles ?? []).map(r => r.id);
+            const nextIds = typeof updater === "function" ? updater(current) : updater;
+            return { key: selectionKey, ids: nextIds };
+        });
+    };
 
     const { data: roles } = useQuery<Role[]>({
         queryKey: ["roles", "simple"],
@@ -63,28 +82,25 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                     email: editUser.email,
                     firstName: editUser.firstName,
                     lastName: editUser.lastName,
-                    gender: editUser.gender as any,
+                    gender: editUser.gender as "MALE" | "FEMALE" | "OTHER" | undefined,
                     dob: editUser.dob ? new Date(editUser.dob) : undefined,
                     phone: editUser.phone || "",
                     mfaEnabled: editUser.mfaEnabled || false,
                     password: "",
                 });
-                setSelectedRoles((editUser.Roles ?? []).map(r => r.id));
             } else {
                 form.reset(defaultValues);
-                setSelectedRoles([]);
             }
-            setShowPw(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, editUser, form]);
 
     const onSubmit = async (values: UserFormValues) => {
         try {
-            const payload: any = { ...values, roleIds: selectedRoles };
-            if (payload.dob) {
-                const tzOffset = payload.dob.getTimezoneOffset() * 60000;
-                payload.dob = (new Date(payload.dob.getTime() - tzOffset)).toISOString().split('T')[0];
+            const payload: Record<string, unknown> = { ...values, roleIds: selectedRoles };
+            if (values.dob) {
+                const tzOffset = values.dob.getTimezoneOffset() * 60000;
+                payload.dob = (new Date(values.dob.getTime() - tzOffset)).toISOString().split('T')[0];
             }
             if (!payload.password) delete payload.password;
 
@@ -150,14 +166,14 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                     <h3 className="text-xs font-bold uppercase tracking-wider text-primary">Identity Details</h3>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                    <FormField control={form.control as any} name="firstName" render={({ field }) => (
+                                    <FormField control={form.control} name="firstName" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-semibold text-muted-foreground">First Name *</FormLabel>
                                             <FormControl><Input className="h-10 md:h-11 rounded-lg bg-background border-border/80 focus-visible:ring-purple-500" placeholder="e.g. John" {...field} /></FormControl>
                                             <FormMessage className="text-xs" />
                                         </FormItem>
                                     )} />
-                                    <FormField control={form.control as any} name="lastName" render={({ field }) => (
+                                    <FormField control={form.control} name="lastName" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-semibold text-muted-foreground">Last Name *</FormLabel>
                                             <FormControl><Input className="h-10 md:h-11 rounded-lg bg-background border-border/80 focus-visible:ring-purple-500" placeholder="e.g. Doe" {...field} /></FormControl>
@@ -166,7 +182,7 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                     )} />
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                    <FormField control={form.control as any} name="email" render={({ field }) => (
+                                    <FormField control={form.control} name="email" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-semibold text-muted-foreground">Email Address *</FormLabel>
                                             <FormControl>
@@ -178,7 +194,7 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                             <FormMessage className="text-xs" />
                                         </FormItem>
                                     )} />
-                                    <FormField control={form.control as any} name="phone" render={({ field }) => (
+                                    <FormField control={form.control} name="phone" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-semibold text-muted-foreground">Mobile Number</FormLabel>
                                             <FormControl>
@@ -189,7 +205,7 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                     )} />
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                    <FormField control={form.control as any} name="gender" render={({ field }) => (
+                                    <FormField control={form.control} name="gender" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-semibold text-muted-foreground">Gender</FormLabel>
                                             <Select onValueChange={field.onChange} value={field.value || undefined}>
@@ -207,7 +223,7 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                             <FormMessage className="text-xs" />
                                         </FormItem>
                                     )} />
-                                    <FormField control={form.control as any} name="dob" render={({ field }) => (
+                                    <FormField control={form.control} name="dob" render={({ field }) => (
                                         <FormItem className="flex flex-col pt-[5px]">
                                             <FormLabel className="text-xs font-semibold text-muted-foreground mb-[3px]">Date of Birth</FormLabel>
                                             <Popover modal={true} open={isDobOpen} onOpenChange={setIsDobOpen}>
@@ -217,7 +233,7 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                                             type="button"
                                                             variant={"outline"}
                                                             className={cn(
-                                                                "w-full h-10 md:h-11 justify-start text-left font-normal rounded-lg bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-purple-500",
+                                                                "w-full h-10 md:h-11 justify-start text-left font-normal rounded-lg bg-muted/50 border border-border/60 focus-visible:ring-ring",
                                                                 !field.value && "text-muted-foreground"
                                                             )}
                                                         >
@@ -249,21 +265,21 @@ export default function UserFormDialog({ isOpen, onOpenChange, editUser, onSucce
                                     )} />
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                    <FormField control={form.control as any} name="password" render={({ field }) => (
+                                    <FormField control={form.control} name="password" render={({ field }) => (
                                         <FormItem>
                                             <FormLabel className="text-xs font-semibold text-muted-foreground">Security Password {editUser ? "(Leave blank to keep current)" : "*"}</FormLabel>
                                             <FormControl>
                                                 <div className="relative">
                                                     <Input type={showPw ? "text" : "password"} className="h-10 md:h-11 pr-10 rounded-lg bg-background border-border/80 focus-visible:ring-purple-500" placeholder="Minimum 8 characters" {...field} />
-                                                    <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary transition-colors">
+                                                    <Button type="button" variant="ghost" size="icon-sm" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(v => !v)} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary hover:bg-transparent">
                                                         {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                                    </button>
+                                                    </Button>
                                                 </div>
                                             </FormControl>
                                             <FormMessage className="text-xs" />
                                         </FormItem>
                                     )} />
-                                    <FormField control={form.control as any} name="mfaEnabled" render={({ field }) => (
+                                    <FormField control={form.control} name="mfaEnabled" render={({ field }) => (
                                         <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-lg border border-border/80 bg-background p-4 h-10 md:h-11 items-center">
                                             <FormControl>
                                                 <Checkbox checked={field.value} onCheckedChange={field.onChange} />

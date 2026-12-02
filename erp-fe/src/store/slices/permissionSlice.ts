@@ -45,7 +45,7 @@ const permissionSlice = createSlice({
         setPermissionsLoading: (state) => {
             state.isLoading = true;
         },
-        clearPermissions: (_state) => permissionInitialState,
+        clearPermissions: () => permissionInitialState,
     },
 });
 

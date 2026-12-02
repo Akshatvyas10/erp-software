@@ -31,9 +31,9 @@ export function TeacherSkeleton() {
             </div>
 
             {/* Desktop View: Table */}
-            <div className="hidden md:block rounded-xl border border-border/50 bg-white dark:bg-zinc-900/50 shadow-sm overflow-hidden">
+            <div className="hidden md:block rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden">
                 <Table>
-                    <TableHeader className="bg-zinc-50/50 dark:bg-zinc-900/50">
+                    <TableHeader className="bg-muted/40">
                         <TableRow className="border-border/50 hover:bg-transparent">
                             <TableHead className="font-semibold h-11 w-12 text-center text-xs">#</TableHead>
                             <TableHead className="font-semibold h-11 text-xs">Teacher</TableHead>

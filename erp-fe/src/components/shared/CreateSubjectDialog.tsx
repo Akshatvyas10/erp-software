@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useQueryClient } from "@tanstack/react-query";
 
 const subjectSchema = z.object({
@@ -33,7 +34,7 @@ interface CreateSubjectDialogProps {
 export default function CreateSubjectDialog({ open, onOpenChange, onSuccess }: CreateSubjectDialogProps) {
     const qc = useQueryClient();
     const form = useForm<SubjectFormValues>({
-        resolver: zodResolver(subjectSchema) as any,
+        resolver: zodResolver(subjectSchema),
         defaultValues: { name: "", type: "THEORY", description: "" },
     });
 
@@ -49,8 +50,8 @@ export default function CreateSubjectDialog({ open, onOpenChange, onSuccess }: C
             if (onSuccess && subjectName) {
                 onSuccess(subjectName);
             }
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to create subject");
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, "Failed to create subject"));
         }
     };
 

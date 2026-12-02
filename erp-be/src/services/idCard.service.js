@@ -3,6 +3,7 @@
 import db from '../models/index.js';
 const { DocumentTemplate, Student, Teacher, User, Classroom, ClassroomStudent, SchoolConfig, IssuedDocument } = db;
 import { Op } from 'sequelize';
+import logger from '../utils/logger.js';
 
 /**
  * Service to handle centralized ID Card generation, template binding, and audit logging.
@@ -158,7 +159,10 @@ export const generateStudentIdCards = async ({ classroomId, studentIds, template
     const students = await Student.findAll({
         where: whereClause,
         include,
-        order: [['admissionNumber', 'ASC']]
+        order: [
+            ['admissionNumber', 'ASC'],
+            [{ model: ClassroomStudent, as: 'classroomEnrollments' }, 'createdAt', 'DESC']
+        ]
     });
 
     if (!students || students.length === 0) {
@@ -218,7 +222,7 @@ export const generateStudentIdCards = async ({ classroomId, studentIds, template
             }));
             await IssuedDocument.bulkCreate(auditRecords, { ignoreDuplicates: true });
         } catch (auditErr) {
-            console.error('Failed to log IssuedDocument audit:', auditErr);
+            logger.warn('Failed to log IssuedDocument audit:', { message: auditErr.message });
         }
     }
 
@@ -314,7 +318,7 @@ export const generateTeacherIdCards = async ({ teacherIds, templateId, issuedByI
             }));
             await IssuedDocument.bulkCreate(auditRecords, { ignoreDuplicates: true });
         } catch (auditErr) {
-            console.error('Failed to log IssuedDocument audit for teachers:', auditErr);
+            logger.warn('Failed to log IssuedDocument audit for teachers:', { message: auditErr.message });
         }
     }
 
@@ -327,35 +331,101 @@ export const generateTeacherIdCards = async ({ teacherIds, templateId, issuedByI
 };
 
 /**
- * Get Student's Own ID Card
+ * Get Student's Own ID Card (Resolves for Student or Parent account)
  */
-export const getMyStudentIdCard = async (userId) => {
-    const student = await Student.findOne({
-        where: { userId },
-        include: [
-            {
-                model: User,
-                as: 'account',
-                attributes: ['id', 'firstName', 'lastName', 'email', 'phone']
-            },
-            {
-                model: ClassroomStudent,
-                as: 'classroomEnrollments',
-                include: [{
-                    model: Classroom,
-                    as: 'classroom',
-                    attributes: ['id', 'name', 'section', 'academicYear']
-                }]
-            }
-        ]
-    });
+export const getMyStudentIdCard = async (user) => {
+    let student = null;
 
-    if (!student) {
-        throw new Error('Student profile not found for current user');
+    // 1. If explicit studentId attached on session
+    if (user.studentId) {
+        student = await Student.findByPk(user.studentId, {
+            include: [
+                {
+                    model: User,
+                    as: 'account',
+                    attributes: ['id', 'firstName', 'lastName', 'email', 'phone']
+                },
+                {
+                    model: ClassroomStudent,
+                    as: 'classroomEnrollments',
+                    include: [{
+                        model: Classroom,
+                        as: 'classroom',
+                        attributes: ['id', 'name', 'section', 'academicYear']
+                    }]
+                }
+            ]
+        });
     }
 
-    return generateStudentIdCards({
+    // 2. Direct lookup by userId
+    if (!student && user.id) {
+        student = await Student.findOne({
+            where: { userId: user.id },
+            include: [
+                {
+                    model: User,
+                    as: 'account',
+                    attributes: ['id', 'firstName', 'lastName', 'email', 'phone']
+                },
+                {
+                    model: ClassroomStudent,
+                    as: 'classroomEnrollments',
+                    include: [{
+                        model: Classroom,
+                        as: 'classroom',
+                        attributes: ['id', 'name', 'section', 'academicYear']
+                    }]
+                }
+            ]
+        });
+    }
+
+    // 3. Parent / Guardian lookup (matches guardianEmail or guardianPhone)
+    if (!student) {
+        student = await Student.findOne({
+            where: {
+                [Op.or]: [
+                    { guardianEmail: user.email || '___NO_EMAIL___' },
+                    { guardianPhone: user.phone || '___NO_PHONE___' }
+                ]
+            },
+            include: [
+                {
+                    model: User,
+                    as: 'account',
+                    attributes: ['id', 'firstName', 'lastName', 'email', 'phone']
+                },
+                {
+                    model: ClassroomStudent,
+                    as: 'classroomEnrollments',
+                    include: [{
+                        model: Classroom,
+                        as: 'classroom',
+                        attributes: ['id', 'name', 'section', 'academicYear']
+                    }]
+                }
+            ]
+        });
+    }
+
+    if (!student) {
+        const err = new Error('Student profile not found for current user');
+        err.statusCode = 404;
+        throw err;
+    }
+
+    const result = await generateStudentIdCards({
         studentIds: [student.id],
         issuedById: null
     });
+
+    const card = result.cards[0] || null;
+
+    return {
+        template: result.template,
+        school: result.school,
+        card
+    };
 };
+

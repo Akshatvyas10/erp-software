@@ -6,10 +6,22 @@ import logger from '../utils/logger.js';
 const { User } = db;
 let io;
 
+const getSocketCorsOrigins = () => {
+    const raw = process.env.ALLOWED_ORIGINS || process.env.CORS_ORIGIN || 'http://localhost:5173';
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+};
+
 export const initSocket = (server) => {
+    const allowedOrigins = getSocketCorsOrigins();
+
     io = new Server(server, {
         cors: {
-            origin: process.env.CORS_ORIGIN || '*',
+            origin: (origin, cb) => {
+                if (!origin || allowedOrigins.includes(origin)) {
+                    return cb(null, true);
+                }
+                return cb(new Error(`Socket CORS: origin ${origin} not allowed`));
+            },
             methods: ['GET', 'POST'],
             credentials: true,
         },
@@ -45,7 +57,7 @@ export const initSocket = (server) => {
     io.on('connection', (socket) => {
         const userId = socket.user.id;
         const roomName = `user:${userId}`;
-        
+
         // Join the private room for this user
         socket.join(roomName);
         logger.info(`Socket ${socket.id} authenticated and joined room ${roomName}`);

@@ -83,6 +83,8 @@ const PERMISSIONS = [
     { name: 'fees:adjust', resource: 'fees', action: 'adjust', description: 'Payment reversal, fine waiver, and policy exception' },
     { name: 'fees:refund', resource: 'fees', action: 'refund', description: 'Request, approve and disburse fee refunds' },
     { name: 'fees:manage', resource: 'fees', action: 'manage', description: 'Full fee management & masters' },
+    { name: 'dashboard:read', resource: 'dashboard', action: 'read', description: 'View institutional dashboard statistics' },
+    { name: 'portal:profile_correction', resource: 'portal', action: 'profile_correction', description: 'Submit student profile / ID card correction requests' },
     { name: 'all:manage', resource: 'all', action: 'manage', description: 'Full system access' },
 ];
 

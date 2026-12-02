@@ -6,8 +6,19 @@ import { Clock } from "lucide-react";
 
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+interface StudentTimetableSlot {
+    id: string;
+    dayOfWeek: string;
+    startTime?: string;
+    endTime?: string;
+    classroomSubject?: {
+        subject?: { name?: string; code?: string };
+        teacher?: { account?: { firstName?: string; lastName?: string } };
+    };
+}
+
 export default function StudentTimetablePage() {
-    const { data } = useQuery({
+    const { data } = useQuery<{ timetable?: StudentTimetableSlot[] }>({
         queryKey: ["portal", "student", "timetable"],
         queryFn: async () => {
             const res = await api.get("/portal/student/timetable");
@@ -15,12 +26,12 @@ export default function StudentTimetablePage() {
         },
     });
 
-    const slots = data?.timetable || [];
+    const slots: StudentTimetableSlot[] = data?.timetable || [];
 
     // Group by day of week
-    const slotsByDay: Record<string, any[]> = {};
+    const slotsByDay: Record<string, StudentTimetableSlot[]> = {};
     DAYS_OF_WEEK.forEach((d) => {
-        slotsByDay[d] = slots.filter((s: any) => s.dayOfWeek === d);
+        slotsByDay[d] = slots.filter((s) => s.dayOfWeek === d);
     });
 
     return (
@@ -53,7 +64,7 @@ export default function StudentTimetablePage() {
                                 </div>
                             </CardHeader>
                             <CardContent className="p-3 space-y-2.5">
-                                {daySlots.map((slot: any) => {
+                                {daySlots.map((slot) => {
                                     const sub = slot.classroomSubject?.subject;
                                     const teacher = slot.classroomSubject?.teacher?.account;
                                     return (

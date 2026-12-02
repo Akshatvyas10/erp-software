@@ -126,13 +126,13 @@ export const DefaultersTab: React.FC<DefaultersTabProps> = ({
     }
     if (days > 30) {
       return (
-        <Badge variant="outline" className="text-[10px] font-semibold bg-orange-50 text-orange-700 border-orange-200">
+        <Badge variant="outline" className="text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20">
           {days}d Overdue
         </Badge>
       );
     }
     return (
-      <Badge variant="outline" className="text-[10px] font-medium bg-slate-50 text-slate-700 border-slate-200">
+      <Badge variant="outline" className="text-[10px] font-medium bg-muted text-muted-foreground border-border">
         {days}d Overdue
       </Badge>
     );

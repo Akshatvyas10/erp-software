@@ -3,28 +3,32 @@ import type { DocumentTemplateItem, TemplateFieldItem } from "@/features/school-
 import { getModernPreset } from "../modernIdCardPresets";
 import { cn, getImageUrl } from "@/lib/utils";
 
+interface IdCardSchoolInfo {
+    schoolName?: string;
+    tagline?: string;
+    address?: string;
+    phone?: string;
+    primaryPhone?: string;
+    email?: string;
+    website?: string;
+    logoUrl?: string;
+    watermarkUrl?: string;
+    boardType?: string;
+    affiliationNumber?: string;
+    schoolCode?: string;
+    principalSignatureUrl?: string;
+    stampUrl?: string;
+    authorizedSignatoryName?: string;
+    authorizedSignatoryDesignation?: string;
+    updatedAt?: string;
+}
+
 interface StudentIdCardPreviewProps {
     template: Partial<DocumentTemplateItem>;
     schoolName?: string;
     logoUrl?: string;
     activeSide?: "FRONT" | "BACK";
-    schoolInfo?: {
-        schoolName?: string;
-        tagline?: string;
-        address?: string;
-        phone?: string;
-        email?: string;
-        website?: string;
-        logoUrl?: string;
-        watermarkUrl?: string;
-        boardType?: string;
-        affiliationNumber?: string;
-        schoolCode?: string;
-        principalSignatureUrl?: string;
-        stampUrl?: string;
-        authorizedSignatoryName?: string;
-        authorizedSignatoryDesignation?: string;
-    };
+    schoolInfo?: IdCardSchoolInfo;
     data?: {
         fullName?: string;
         photoUrl?: string;
@@ -44,7 +48,7 @@ interface StudentIdCardPreviewProps {
         designation?: string;
         academicYear?: string;
         address?: string;
-        schoolInfo?: any;
+        schoolInfo?: IdCardSchoolInfo;
     };
 }
 
@@ -59,7 +63,7 @@ export function StudentIdCardPreview({
     const design = template.designConfig || {};
     const format = design.format || "landscape"; // 'landscape' | 'long'
     const isLandscape = format === "landscape";
-    const preset = getModernPreset(design.designKey as any);
+    const preset = getModernPreset(design.designKey);
 
     // Customization overrides or preset defaults
     const headerSize = design.header?.size || preset.headerSize; // 'S' | 'M' | 'L'
@@ -141,9 +145,9 @@ export function StudentIdCardPreview({
         return cn("text-[13px] font-extrabold", getFontPresetClass());
     };
 
-    const effectiveSchool = schoolInfo || data?.schoolInfo || {};
+    const effectiveSchool: IdCardSchoolInfo = schoolInfo || data?.schoolInfo || {};
     const effectiveSchoolName = schoolName || effectiveSchool.schoolName || "Springfield International Academy";
-    const cacheBuster = (effectiveSchool as any)?.updatedAt ? new Date((effectiveSchool as any).updatedAt).getTime() : undefined;
+    const cacheBuster = effectiveSchool.updatedAt ? new Date(effectiveSchool.updatedAt).getTime() : undefined;
     const rawLogo = logoUrl || effectiveSchool.logoUrl;
     const effectiveLogo = getImageUrl(rawLogo, cacheBuster);
     const effectiveAddress = effectiveSchool.address || "Institutional Campus, Knowledge City";
@@ -385,7 +389,10 @@ export function StudentIdCardPreview({
                                     else if (f.key === "department") val = data?.department || "Academics";
                                     else if (f.key === "designation") val = data?.designation || "Faculty";
                                     else if (f.key === "transportBusNumber") val = data?.busRoute || "Route 12 (Walker)";
-                                    else if (data && (data as any)[f.key]) val = String((data as any)[f.key]);
+                                    else {
+                                        const extra = (data as Record<string, unknown> | undefined)?.[f.key];
+                                        if (typeof extra === "string" || typeof extra === "number") val = String(extra);
+                                    }
 
                                     return (
                                         <div key={f.key} className="text-[9.5px] leading-tight truncate flex items-center gap-1">
@@ -454,7 +461,10 @@ export function StudentIdCardPreview({
                                 else if (f.key === "emergencyContact") val = data?.emergencyContact || "+91 98765 43210";
                                 else if (f.key === "department") val = data?.department || "Academics";
                                 else if (f.key === "designation") val = data?.designation || "Faculty";
-                                else if (data && (data as any)[f.key]) val = String((data as any)[f.key]);
+                                else {
+                                    const extra = (data as Record<string, unknown> | undefined)?.[f.key];
+                                    if (typeof extra === "string" || typeof extra === "number") val = String(extra);
+                                }
 
                                 return (
                                     <div key={f.key} className="text-[9px] flex items-center justify-between border-b border-border/30 pb-0.5 leading-tight">

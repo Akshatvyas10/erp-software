@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useMemo, lazy, Suspense } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
@@ -78,7 +78,7 @@ export default function ClassroomList() {
     const academicYear = "";
 
     // Modals
-    const [isWizardOpen, setIsWizardOpen] = useState(false);
+    const [wizardOverride, setWizardOverride] = useState<boolean | null>(null);
     const [isCreateClassOpen, setIsCreateClassOpen] = useState(false);
     const [isCreateSectionOpen, setIsCreateSectionOpen] = useState(false);
     const [selectedClassForSection, setSelectedClassForSection] = useState<AcademicClass | null>(null);
@@ -102,15 +102,13 @@ export default function ClassroomList() {
         staleTime: 60_000,
     });
 
-    // Auto-prompt wizard once if school has 0 classes and user has create rights
-    useEffect(() => {
-        if (setupStatus && !setupStatus.isInitialized && can("classrooms", "create")) {
-            setIsWizardOpen(true);
-        }
-    }, [setupStatus, can]);
+    const isWizardOpen =
+        wizardOverride ??
+        Boolean(setupStatus && !setupStatus.isInitialized && can("classrooms", "create"));
+    const setIsWizardOpen = (open: boolean) => setWizardOverride(open);
 
     // 2. Fetch Departments for filter
-    const { data: departments = [] } = useQuery({
+    const { data: departments = [] } = useQuery<Array<{ id: string; name: string }>>({
         queryKey: ["departmentsList"],
         queryFn: async () => {
             const { data } = await api.get("/departments");
@@ -590,7 +588,7 @@ export default function ClassroomList() {
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
                                     <SelectItem value="all">All Departments</SelectItem>
-                                    {departments.map((d: any) => (
+                                    {departments.map((d) => (
                                         <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
                                     ))}
                                 </SelectContent>
@@ -697,7 +695,7 @@ export default function ClassroomList() {
                     {displayedClasses.map(cls => {
                         const isDeptIncharge = Boolean(
                             user?.teacherId &&
-                            (cls.department?.headId === user.teacherId || (cls.department as any)?.inchargeId === user.teacherId)
+                            (cls.department?.headId === user.teacherId || (cls.department as { inchargeId?: string } | null | undefined)?.inchargeId === user.teacherId)
                         );
                         return (
                             <ClassGroupCard

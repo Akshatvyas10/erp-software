@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getSchoolConfig, updateSchoolConfig } from "../api/schoolConfigApi";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import {
     Form,
     FormControl,
@@ -54,11 +55,13 @@ const formSchema = z.object({
     affiliationNumber: z.string().optional(),
     schoolCode: z.string().optional(),
     taxId: z.string().optional(),
-    currencySymbol: z.string().default("₹"),
-    timezone: z.string().default("Asia/Kolkata"),
+    currencySymbol: z.string(),
+    timezone: z.string(),
     authorizedSignatoryName: z.string().optional(),
     authorizedSignatoryDesignation: z.string().optional(),
 });
+
+type SchoolConfigFormValues = z.infer<typeof formSchema>;
 
 export default function SchoolConfigPage() {
     const queryClient = useQueryClient();
@@ -73,8 +76,7 @@ export default function SchoolConfigPage() {
         queryFn: getSchoolConfig,
     });
 
-    const form = useForm<z.infer<typeof formSchema>>({
-        // @ts-ignore
+    const form = useForm<SchoolConfigFormValues>({
         resolver: zodResolver(formSchema),
         defaultValues: {
             schoolName: "",
@@ -115,7 +117,7 @@ export default function SchoolConfigPage() {
                 state: config.state || "",
                 pincode: config.pincode || "",
                 country: config.country || "",
-                boardType: (config.boardType as any) || "CBSE",
+                boardType: config.boardType,
                 affiliationNumber: config.affiliationNumber || "",
                 schoolCode: config.schoolCode || "",
                 taxId: config.taxId || "",
@@ -138,12 +140,12 @@ export default function SchoolConfigPage() {
             form.reset(data); // Resets the form's dirty state to the newly saved data
             queryClient.invalidateQueries({ queryKey: ["schoolConfig"] });
         },
-        onError: (error: any) => {
-            toast.error(error.response?.data?.message || "Failed to update configuration");
+        onError: (error: unknown) => {
+            toast.error(getApiErrorMessage(error, "Failed to update configuration"));
         },
     });
 
-    const onSubmit = (values: z.infer<typeof formSchema>) => {
+    const onSubmit = (values: SchoolConfigFormValues) => {
         const formData = new FormData();
         
         // Append all text values
@@ -162,7 +164,7 @@ export default function SchoolConfigPage() {
         mutation.mutate(formData);
     };
 
-    const onError = (errors: any) => {
+    const onError = (errors: FieldErrors<SchoolConfigFormValues>) => {
         const errorFields = Object.keys(errors);
         
         const tabMapping: Record<string, string> = {
@@ -216,9 +218,9 @@ export default function SchoolConfigPage() {
                         Manage your institution's identity, contact details, and core settings.
                     </p>
                 </div>
-                <Button 
-                    // @ts-ignore
-                    onClick={form.handleSubmit(onSubmit, onError)}
+                <Button
+                    type="submit"
+                    form="school-config-form"
                     disabled={mutation.isPending || !hasChanges}
                     className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm gap-2"
                 >
@@ -228,8 +230,6 @@ export default function SchoolConfigPage() {
             </div>
 
             <Form {...form}>
-                {/* @ts-ignore */}
-                <form onSubmit={form.handleSubmit(onSubmit, onError)} className="space-y-6">
                     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
                         <ScrollableTabsList>
                             <TabsList className="inline-flex w-max justify-start flex-nowrap whitespace-nowrap bg-muted/50 p-1 sm:p-1.5 rounded-xl sm:rounded-2xl h-auto border border-border/80 gap-1 sm:gap-1.5 shadow-2xs">
@@ -261,6 +261,7 @@ export default function SchoolConfigPage() {
                         </ScrollableTabsList>
 
                         <div className="mt-6">
+                            <form id="school-config-form" onSubmit={form.handleSubmit(onSubmit, onError)} className="space-y-6">
                             {/* General Tab */}
                             <TabsContent value="general" className="m-0">
                                 <Card className="border-border/60 shadow-sm">
@@ -271,7 +272,7 @@ export default function SchoolConfigPage() {
                                     <CardContent className="space-y-6">
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="schoolName"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -284,7 +285,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="tagline"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -361,7 +362,7 @@ export default function SchoolConfigPage() {
 
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                                 <FormField
-                                                    control={form.control as any}
+                                                    control={form.control}
                                                     name="authorizedSignatoryName"
                                                     render={({ field }) => (
                                                         <FormItem>
@@ -374,7 +375,7 @@ export default function SchoolConfigPage() {
                                                     )}
                                                 />
                                                 <FormField
-                                                    control={form.control as any}
+                                                    control={form.control}
                                                     name="authorizedSignatoryDesignation"
                                                     render={({ field }) => (
                                                         <FormItem>
@@ -454,7 +455,7 @@ export default function SchoolConfigPage() {
                                     <CardContent className="space-y-6">
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="primaryPhone"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -467,7 +468,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="secondaryPhone"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -480,7 +481,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="email"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -493,7 +494,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="website"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -507,9 +508,9 @@ export default function SchoolConfigPage() {
                                             />
                                         </div>
 
-                                        <div className="pt-4 border-t border-purple-50 dark:border-zinc-800 grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div className="pt-4 border-t border-border/60 grid grid-cols-1 md:grid-cols-2 gap-6">
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="addressLine1"
                                                 render={({ field }) => (
                                                     <FormItem className="md:col-span-2">
@@ -522,7 +523,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="addressLine2"
                                                 render={({ field }) => (
                                                     <FormItem className="md:col-span-2">
@@ -535,7 +536,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="city"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -548,7 +549,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="state"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -561,7 +562,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="pincode"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -574,7 +575,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="country"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -593,7 +594,7 @@ export default function SchoolConfigPage() {
 
                             {/* Board Tab */}
                             <TabsContent value="board" className="m-0">
-                                <Card className="border-purple-100 dark:border-zinc-800 shadow-sm">
+                                <Card className="border-border shadow-sm">
                                     <CardHeader>
                                         <CardTitle>Board & Affiliation</CardTitle>
                                         <CardDescription>Academic board details and registration numbers.</CardDescription>
@@ -601,7 +602,7 @@ export default function SchoolConfigPage() {
                                     <CardContent className="space-y-6">
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="boardType"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -625,7 +626,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="affiliationNumber"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -638,7 +639,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="schoolCode"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -657,7 +658,7 @@ export default function SchoolConfigPage() {
 
                             {/* Financial Tab */}
                             <TabsContent value="financial" className="m-0">
-                                <Card className="border-purple-100 dark:border-zinc-800 shadow-sm">
+                                <Card className="border-border shadow-sm">
                                     <CardHeader>
                                         <CardTitle>Financial & System Settings</CardTitle>
                                         <CardDescription>Currency, taxes, and localization defaults.</CardDescription>
@@ -665,7 +666,7 @@ export default function SchoolConfigPage() {
                                     <CardContent className="space-y-6">
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="taxId"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -678,7 +679,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="currencySymbol"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -691,7 +692,7 @@ export default function SchoolConfigPage() {
                                                 )}
                                             />
                                             <FormField
-                                                control={form.control as any}
+                                                control={form.control}
                                                 name="timezone"
                                                 render={({ field }) => (
                                                     <FormItem>
@@ -707,6 +708,7 @@ export default function SchoolConfigPage() {
                                     </CardContent>
                                 </Card>
                             </TabsContent>
+                            </form>
 
                             {/* Email Server (SMTP) Tab */}
                             <TabsContent value="email" className="m-0">
@@ -740,7 +742,6 @@ export default function SchoolConfigPage() {
                             </TabsContent>
                         </div>
                     </Tabs>
-                </form>
             </Form>
         </div>
     );

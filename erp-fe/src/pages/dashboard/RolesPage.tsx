@@ -302,9 +302,9 @@ export function RoleCard({
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
                                             onClick={onDelete}
-                                            disabled={deleting || role.Users.length > 0}
-                                            title={role.Users.length > 0 ? "Cannot delete role assigned to users" : ""}
-                                            className={`gap-2 text-xs focus:bg-destructive/5 ${role.Users.length > 0 ? 'text-muted-foreground cursor-not-allowed opacity-50' : 'text-destructive focus:text-destructive'}`}
+                                            disabled={deleting || (role.Users?.length ?? 0) > 0}
+                                            title={(role.Users?.length ?? 0) > 0 ? "Cannot delete role assigned to users" : ""}
+                                            className={`gap-2 text-xs focus:bg-destructive/5 ${(role.Users?.length ?? 0) > 0 ? 'text-muted-foreground cursor-not-allowed opacity-50' : 'text-destructive focus:text-destructive'}`}
                                         >
                                             {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
                                             Delete Role
@@ -352,25 +352,25 @@ export function RoleCard({
 
                     <div className="flex items-center justify-between pt-2 border-t border-border/40">
                         <div className="flex -space-x-1.5 overflow-hidden">
-                            {role.Users.slice(0, 4).map((user) => {
+                            {(role.Users ?? []).slice(0, 4).map((user) => {
                                 const fullName = `${user.firstName} ${user.lastName}`
                                 const variantColor = getColorVariant(fullName)
                                 return (
                                     <Avatar key={user.id}
                                         variant={variantColor} className="h-8 w-8 border-2 border-background shadow-sm relative z-10 hover:z-20 transition-transform hover:scale-110">
                                         <AvatarFallback className="bg-gradient-to-br from-primary to-primary/80 text-white text-xs font-bold">
-                                            {user.firstName[0]}{user.lastName[0]}
+                                            {user.firstName?.[0] ?? ""}{user.lastName?.[0] ?? ""}
                                         </AvatarFallback>
                                     </Avatar>
 
                                 )
                             })}
-                            {role.Users.length > 4 && (
+                            {(role.Users?.length ?? 0) > 4 && (
                                 <div className="flex h-8 w-8 -ml-2 relative z-0 items-center justify-center rounded-full bg-muted border-2 border-background text-[10px] font-bold text-muted-foreground">
-                                    +{role.Users.length - 4}
+                                    +{(role.Users?.length ?? 0) - 4}
                                 </div>
                             )}
-                            {role.Users.length === 0 && (
+                            {(role.Users?.length ?? 0) === 0 && (
                                 <p className="text-[11px] italic text-muted-foreground">No accounts linked</p>
                             )}
                         </div>
@@ -434,22 +434,22 @@ export function RoleCard({
                         {/* Complete User Index Grid Matrix section mapping */}
                         <div className="space-y-2">
                             <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                                All Bound Directory Members ({role.Users.length})
+                                All Bound Directory Members ({role.Users?.length ?? 0})
                             </h4>
                             <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                                {role.Users.length === 0 ? (
+                                {(role.Users?.length ?? 0) === 0 ? (
                                     <p className="text-xs text-muted-foreground italic py-4 text-center">
                                         No structural user identities bound into this role block node.
                                     </p>
                                 ) : (
-                                    role.Users.map((u) => {
+                                    (role.Users ?? []).map((u) => {
                                         const variantColor = getColorVariant(`${u.firstName} ${u.lastName}`)
                                         return (
                                             <div key={u.id} className="flex items-center gap-2.5 py-1.5 px-2.5 rounded-lg bg-secondary/30 border border-border/40">
                                                 <Avatar key={u.id}
                                                     variant={variantColor} className="h-8 w-8 border border-primary/20 shadow-sm">
                                                     <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
-                                                        {u.firstName[0]}{u.lastName[0]}
+                                                        {u.firstName?.[0] ?? ""}{u.lastName?.[0] ?? ""}
                                                     </AvatarFallback>
                                                 </Avatar>
 
@@ -592,9 +592,16 @@ function AssignUsersDialog({ role, onClose, onSaved }: {
                                 className="pl-9 h-10 bg-muted/30 border-border/80 focus-visible:ring-1"
                             />
                             {search && (
-                                <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2" onClick={() => { setSearch(""); setResults([]); }}>
-                                    <X className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors" />
-                                </button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label="Clear search"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                    onClick={() => { setSearch(""); setResults([]); }}
+                                >
+                                    <X className="h-4 w-4" />
+                                </Button>
                             )}
                         </div>
 

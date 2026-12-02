@@ -14,6 +14,7 @@ import feeApi, { type StudentInvoice } from '../api/feeApi';
 import { useFeeMutations } from '../hooks/useFeeMutations';
 import { formatMoney, toMoney } from '../utils/moneyUtils';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 import {
   CreditCard,
   ShieldCheck,
@@ -34,9 +35,15 @@ interface StudentOnlinePaymentModalProps {
   onPaymentSuccess?: (receiptNumber: string) => void;
 }
 
+interface RazorpayInstance {
+  open: () => void;
+}
+
+type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayInstance;
+
 declare global {
   interface Window {
-    Razorpay?: any;
+    Razorpay?: RazorpayConstructor;
   }
 }
 
@@ -50,17 +57,15 @@ export const StudentOnlinePaymentModal: React.FC<StudentOnlinePaymentModalProps>
 }) => {
   const { invalidateStudent } = useFeeMutations();
   const maxPayable = invoice ? toMoney(invoice.balanceAmount) : 0;
-  const [payAmount, setPayAmount] = useState<number>(maxPayable);
+  const modalKey = `${isOpen}-${invoice?.id ?? ""}-${maxPayable}`;
+  const [amountDraft, setAmountDraft] = useState<{ key: string; amount: number; receipt: string | null } | null>(null);
+  const payAmount = amountDraft?.key === modalKey ? amountDraft.amount : maxPayable;
+  const paymentSuccessReceipt = amountDraft?.key === modalKey ? amountDraft.receipt : null;
+  const setPayAmount = (amount: number) =>
+    setAmountDraft({ key: modalKey, amount, receipt: paymentSuccessReceipt });
+  const setPaymentSuccessReceipt = (receipt: string | null) =>
+    setAmountDraft({ key: modalKey, amount: payAmount, receipt });
   const [isProcessing, setIsProcessing] = useState(false);
-  const [paymentSuccessReceipt, setPaymentSuccessReceipt] = useState<string | null>(null);
-
-  // Sync state when invoice changes
-  React.useEffect(() => {
-    if (invoice) {
-      setPayAmount(toMoney(invoice.balanceAmount));
-      setPaymentSuccessReceipt(null);
-    }
-  }, [invoice]);
 
   // Order creation mutation
   const createOrderMutation = useMutation({
@@ -96,8 +101,8 @@ export const StudentOnlinePaymentModal: React.FC<StudentOnlinePaymentModalProps>
         onPaymentSuccess(data.receiptNumber);
       }
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.message || err.message || 'Payment verification failed');
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, 'Payment verification failed'));
       setIsProcessing(false);
     },
   });
@@ -163,9 +168,9 @@ export const StudentOnlinePaymentModal: React.FC<StudentOnlinePaymentModalProps>
         });
         setIsProcessing(false);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsProcessing(false);
-      toast.error(err.response?.data?.message || err.message || 'Failed to initiate payment');
+      toast.error(getApiErrorMessage(err, 'Failed to initiate payment'));
     }
   };
 

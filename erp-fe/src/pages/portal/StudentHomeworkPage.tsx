@@ -16,14 +16,28 @@ import {
 } from "@/components/ui/dialog";
 import { BookOpen, CheckCircle2, Clock, Send } from "lucide-react";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+
+interface StudentHomeworkRecord {
+    id: string;
+    title: string;
+    description?: string;
+    dueDate?: string;
+    subject?: { name?: string };
+    submissions?: Array<{
+        status?: string;
+        content?: string;
+        attachmentUrl?: string;
+    }>;
+}
 
 export default function StudentHomeworkPage() {
     const qc = useQueryClient();
-    const [selectedHw, setSelectedHw] = useState<any | null>(null);
+    const [selectedHw, setSelectedHw] = useState<StudentHomeworkRecord | null>(null);
     const [submissionContent, setSubmissionContent] = useState("");
     const [attachmentUrl, setAttachmentUrl] = useState("");
 
-    const { data } = useQuery({
+    const { data } = useQuery<{ homeworks?: StudentHomeworkRecord[] }>({
         queryKey: ["portal", "student", "homework"],
         queryFn: async () => {
             const res = await api.get("/portal/student/homework");
@@ -42,14 +56,14 @@ export default function StudentHomeworkPage() {
             setSubmissionContent("");
             setAttachmentUrl("");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to submit assignment");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to submit assignment"));
         },
     });
 
     const homeworks = data?.homeworks || [];
 
-    const handleOpenSubmit = (hw: any) => {
+    const handleOpenSubmit = (hw: StudentHomeworkRecord) => {
         setSelectedHw(hw);
         const existing = hw.submissions?.[0];
         setSubmissionContent(existing?.content || "");
@@ -77,7 +91,7 @@ export default function StudentHomeworkPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {homeworks.map((hw: any) => {
+                {homeworks.map((hw) => {
                     const isSubmitted = hw.submissions && hw.submissions.length > 0;
                     return (
                         <Card key={hw.id} className="rounded-2xl border-border/80 bg-card p-5 space-y-4 flex flex-col justify-between">

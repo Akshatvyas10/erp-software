@@ -1,5 +1,5 @@
 import React from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
@@ -41,10 +41,10 @@ const paymentFormSchema = z.object({
   paymentDate: z.string().min(1, 'Date is required'),
   allocationStrategy: z.enum(['SELECTED_INVOICE', 'FIFO_AUTO']),
   installmentId: z.string().optional(),
-  waiveLateFee: z.boolean().default(false),
-  waivedFineAmount: z.number().min(0).default(0),
+  waiveLateFee: z.boolean(),
+  waivedFineAmount: z.number().min(0),
   fineWaiveReason: z.string().optional(),
-  adjustDueAmount: z.number().min(0).default(0),
+  adjustDueAmount: z.number().min(0),
   dueAdjustReason: z.string().optional(),
   transactionReference: z.string().optional(),
   upiId: z.string().optional(),
@@ -99,7 +99,7 @@ export const CollectPaymentDialog: React.FC<CollectPaymentDialogProps> = ({
 }) => {
   const queryClient = useQueryClient();
 
-  const installments = invoice?.installments || [];
+  const installments = React.useMemo(() => invoice?.installments || [], [invoice?.installments]);
   const hasInstallments = installments.length > 0;
 
   // Auto-find earliest pending or overdue installment
@@ -113,13 +113,13 @@ export const CollectPaymentDialog: React.FC<CollectPaymentDialogProps> = ({
 
   const {
     register,
+    control,
     handleSubmit,
-    watch,
     setValue,
     reset,
     formState: { errors },
   } = useForm<PaymentFormValues>({
-    resolver: zodResolver(paymentFormSchema) as any,
+    resolver: zodResolver(paymentFormSchema),
     defaultValues: {
       amount: balance,
       paymentMode: 'CASH',
@@ -147,10 +147,10 @@ export const CollectPaymentDialog: React.FC<CollectPaymentDialogProps> = ({
     },
   });
 
-  const selectedInstallmentId = watch('installmentId');
-  const waiveLateFee = watch('waiveLateFee');
-  const waivedFineAmount = Number(watch('waivedFineAmount') || 0);
-  const adjustDueAmount = Number(watch('adjustDueAmount') || 0);
+  const selectedInstallmentId = useWatch({ control, name: 'installmentId' });
+  const waiveLateFee = useWatch({ control, name: 'waiveLateFee' });
+  const waivedFineAmount = Number(useWatch({ control, name: 'waivedFineAmount' }) || 0);
+  const adjustDueAmount = Number(useWatch({ control, name: 'adjustDueAmount' }) || 0);
 
   const selectedInstallment: StudentInvoiceInstallment | undefined = React.useMemo(() => {
     if (!hasInstallments) return undefined;
@@ -173,10 +173,12 @@ export const CollectPaymentDialog: React.FC<CollectPaymentDialogProps> = ({
     }
   }, [invoice, selectedInstallment, hasInstallments, setValue, adjustDueAmount, waivedFineAmount]);
 
-  const selectedMode = watch('paymentMode');
-  const enteredAmount = Number(watch('amount') || 0);
-  const selectedStrategy = watch('allocationStrategy');
-  const belowMinReasonCode = watch('belowMinimumReasonCode');
+  const selectedMode = useWatch({ control, name: 'paymentMode' });
+  const enteredAmount = Number(useWatch({ control, name: 'amount' }) || 0);
+  const selectedStrategy = useWatch({ control, name: 'allocationStrategy' });
+  const belowMinReasonCode = useWatch({ control, name: 'belowMinimumReasonCode' });
+  const watchedPaymentDate = useWatch({ control, name: 'paymentDate' });
+  const watchedChequeDate = useWatch({ control, name: 'chequeDate' });
 
   // Evaluate if amount is below minimum rule
   const isBelowMin = minimumAmount > 0 && enteredAmount > 0 && enteredAmount < minimumAmount;
@@ -539,7 +541,7 @@ export const CollectPaymentDialog: React.FC<CollectPaymentDialogProps> = ({
           <div>
             <Label className="text-xs font-semibold text-foreground mb-1 block">Collection Date *</Label>
             <DatePicker
-              value={watch('paymentDate')}
+              value={watchedPaymentDate}
               onChange={(date) => setValue('paymentDate', date, { shouldValidate: true })}
               placeholder="Select payment date"
               className="h-9 rounded-xl text-xs"
@@ -693,7 +695,7 @@ export const CollectPaymentDialog: React.FC<CollectPaymentDialogProps> = ({
               <Label className="text-xs font-semibold text-foreground">Cheque Date</Label>
               <div className="mt-1">
                 <DatePicker
-                  value={watch('chequeDate')}
+                  value={watchedChequeDate}
                   onChange={(date) => setValue('chequeDate', date)}
                   placeholder="Select date"
                   className="h-8 rounded-lg text-xs"

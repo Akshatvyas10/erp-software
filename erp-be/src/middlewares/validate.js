@@ -1,5 +1,6 @@
 import { validationResult } from 'express-validator';
 import { error } from '../utils/apiResponse.js';
+import logger from '../utils/logger.js';
 
 /**
  * Runs after express-validator chains and short-circuits on failure.
@@ -7,7 +8,7 @@ import { error } from '../utils/apiResponse.js';
 const validate = (req, res, next) => {
     const result = validationResult(req);
     if (!result.isEmpty()) {
-        console.error("VALIDATION FAILED:", JSON.stringify(result.array(), null, 2));
+        logger.warn('Validation failed', { path: req.originalUrl, errors: result.array() });
         return error(res, 'Validation failed', 422, result.array());
     }
     next();

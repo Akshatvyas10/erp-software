@@ -12,6 +12,7 @@ import {
     Edit3,
 } from "lucide-react";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,8 +48,8 @@ export function AcademicYearManagerCard() {
             toast.success(`Academic Year ${updated.name} is now ACTIVE and current.`);
             setConfirmActivateId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to activate academic year");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to activate academic year"));
         },
     });
 
@@ -60,8 +61,8 @@ export function AcademicYearManagerCard() {
             toast.success(`Academic Year ${updated.name} updated successfully.`);
             setEditingYear(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to update academic year");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update academic year"));
         },
     });
 

@@ -7,7 +7,8 @@ import {
 } from "react-day-picker"
 
 import { cn } from "@/lib/utils"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button-variants"
 import { ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
@@ -147,10 +148,14 @@ function Calendar({
             />
           )
         },
-        Dropdown: ({ value, onChange, ...props }: any) => {
+        Dropdown: ({ value, onChange, ...props }: {
+          value?: string | number | readonly string[];
+          onChange?: React.ChangeEventHandler<HTMLSelectElement>;
+          options?: Array<{ value: number; label: string; disabled?: boolean }>;
+        }) => {
           const options = props.options
           if (!options) return <></>
-          const selectedOption = options.find((O: any) => O.value.toString() === value?.toString())
+          const selectedOption = options.find((o) => o.value.toString() === value?.toString())
 
           return (
             <Select
@@ -168,7 +173,7 @@ function Calendar({
                 <SelectValue>{selectedOption?.label}</SelectValue>
               </SelectTrigger>
               <SelectContent position="popper" className="max-h-60 overflow-y-auto z-[9999]">
-                {options.map((option: any) => (
+                {options.map((option) => (
                   <SelectItem key={option.value} value={option.value?.toString()} disabled={option.disabled}>
                     {option.label}
                   </SelectItem>

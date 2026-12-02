@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useForm, type Control, type FieldPath, type FieldValues, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch, type Control, type FieldErrors, type FieldPath, type FieldValues, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Eye, EyeOff, UploadCloud, X, ImageIcon, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -33,11 +34,12 @@ const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/api$/, "") ?? "http://
 const MAX_PHOTO_BYTES = 1 * 1024 * 1024; // 1 MB
 const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png"];
 const TAB_ORDER = ["account", "academic", "guardian", "logistics"] as const;
-const TAB_LABELS: Record<string, string> = {
+type TabKey = (typeof TAB_ORDER)[number];
+const TAB_LABELS: Record<TabKey, string> = {
     account: "Account", academic: "Academic", guardian: "Guardian", logistics: "Logistics",
 };
-const inputCls = "h-9 bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg";
-const sectionHd = "text-[11px] font-bold uppercase tracking-widest text-purple-900/50 dark:text-zinc-500 mb-3 mt-1";
+const inputCls = "h-9 bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg";
+const sectionHd = "text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-3 mt-1";
 
 const phoneRegex = /^[+]?[(]?[0-9]{3}[)]?[-\s.]?[0-9]{3}[-\s.]?[0-9]{4,6}$/;
 
@@ -76,10 +78,22 @@ const admissionSchema = z.object({
     bankName: z.string().optional().or(z.literal("")),
     bankBranch: z.string().optional().or(z.literal("")),
     bankMicrNumber: z.string().optional().or(z.literal("")),
-    customFields: z.record(z.string(), z.any()).optional(),
+    customFields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null(), z.undefined()])).optional(),
 });
 
 type AdmissionFormValues = z.infer<typeof admissionSchema>;
+
+export interface AdmissionCustomField {
+    name: string;
+    label: string;
+    type: string;
+    required?: boolean;
+    options?: string[];
+}
+
+export interface AdmissionFormConfig {
+    customFields?: AdmissionCustomField[];
+}
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 export interface SharedAdmissionFormProps {
@@ -87,7 +101,7 @@ export interface SharedAdmissionFormProps {
     editTarget?: Student | null;
     isPublic?: boolean;
     initialClassroomId?: string;
-    formConfig?: any;
+    formConfig?: AdmissionFormConfig;
     onCancel?: () => void;
     onSubmitSuccess: (data: FormData) => Promise<void>;
     renderCustomFooter?: (props: { isSubmitting: boolean, form: UseFormReturn<AdmissionFormValues> }) => React.ReactNode;
@@ -137,8 +151,7 @@ function PhotoPicker({ currentUrl, file, onFile, error }: PhotoPickerProps) {
                     <Button
                         type="button" variant="outline" size="sm"
                         onClick={() => inputRef.current?.click()}
-                        className="gap-2 h-8 text-xs font-semibold rounded-lg border-purple-200 dark:border-zinc-700
-                                   text-purple-700 dark:text-purple-400 hover:bg-purple-600/5"
+                        className="gap-2 h-8 text-xs font-semibold rounded-lg border-primary/30 text-primary hover:bg-primary/5"
                     >
                         <UploadCloud className="h-3.5 w-3.5" />
                         {file ? "Change Photo" : "Upload Photo"}
@@ -148,10 +161,10 @@ function PhotoPicker({ currentUrl, file, onFile, error }: PhotoPickerProps) {
                             <Badge variant="outline" className="text-[10px] font-mono border-border/60 bg-muted/60 max-w-[160px] truncate">
                                 {file.name}
                             </Badge>
-                            <button type="button" onClick={() => { onFile(null); if (inputRef.current) inputRef.current.value = ""; }}
-                                className="text-destructive/70 hover:text-destructive">
+                            <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove photo" onClick={() => { onFile(null); if (inputRef.current) inputRef.current.value = ""; }}
+                                className="h-5 w-5 text-destructive/70 hover:text-destructive hover:bg-destructive/10">
                                 <X className="h-3 w-3" />
-                            </button>
+                            </Button>
                         </div>
                     )}
                 </div>
@@ -199,10 +212,10 @@ function DocumentPicker({ label, currentUrl, file, onFile }: DocumentPickerProps
                     <Badge variant="outline" className="text-[10px] text-emerald-600 bg-emerald-50 dark:bg-emerald-950/30">Uploaded</Badge>
                 ) : null}
                 {file && (
-                    <button type="button" onClick={() => { onFile(null); if (inputRef.current) inputRef.current.value = ""; }}
-                        className="text-destructive/70 hover:text-destructive">
+                    <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove file" onClick={() => { onFile(null); if (inputRef.current) inputRef.current.value = ""; }}
+                        className="h-5 w-5 text-destructive/70 hover:text-destructive hover:bg-destructive/10">
                         <X className="h-3 w-3" />
-                    </button>
+                    </Button>
                 )}
             </div>
             <input ref={inputRef} type="file" accept="application/pdf,image/jpeg,image/png" className="hidden" onChange={handleChange} />
@@ -211,17 +224,19 @@ function DocumentPicker({ label, currentUrl, file, onFile }: DocumentPickerProps
 }
 
 // ─── Main form component ────────────────────────────────────────────────────
-export function SharedAdmissionForm({
+export function SharedAdmissionForm(props: SharedAdmissionFormProps) {
+    return <SharedAdmissionFormInner key={props.editTarget?.id ?? "new"} {...props} />;
+}
+
+function SharedAdmissionFormInner({
     isEdit, editTarget, isPublic, initialClassroomId, formConfig, onCancel, onSubmitSuccess, renderCustomFooter
 }: SharedAdmissionFormProps) {
-    const open = true;
     const [showPassword, setShowPassword] = useState(false);
-    const [activeTab, setActiveTab] = useState("account");
+    const [activeTab, setActiveTab] = useState<TabKey>("account");
     const [photoFile, setPhotoFile] = useState<File | null>(null);
     const [tcFile, setTcFile] = useState<File | null>(null);
     const [birthCertFile, setBirthCertFile] = useState<File | null>(null);
     const [idProofFile, setIdProofFile] = useState<File | null>(null);
-    const [photoError, setPhotoError] = useState<string | null>(null);
     const [isDobOpen, setIsDobOpen] = useState(false);
 
     const form = useForm<AdmissionFormValues>({
@@ -237,32 +252,48 @@ export function SharedAdmissionForm({
             const { data } = await api.get("/classrooms?status=ACTIVE&limit=100");
             return data.data.classrooms as Classroom[];
         },
-        enabled: open && !isPublic,
+        enabled: !isPublic,
         staleTime: 120_000,
     });
 
-    useEffect(() => {
-        if (open) {
-            form.reset(buildDefaults(editTarget));
-            setActiveTab("account");
-            setShowPassword(false);
-            setPhotoFile(null);
-            setTcFile(null);
-            setBirthCertFile(null);
-            setIdProofFile(null);
-            setPhotoError(null);
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, editTarget?.id]);
-
     // "Same address" sync
-    const sameAddress = form.watch("sameAddress");
-    const permAddress = form.watch("permanentAddress");
+    const [
+        sameAddress,
+        permAddress,
+        watchedGender,
+        watchedReligion,
+        watchedCaste,
+        watchedClassroomId,
+        watchedAdmissionNumber,
+        watchedStatus,
+        watchedGuardianRelationship,
+        watchedBloodGroup,
+        watchedTransportationMode,
+        watchedFeeQuota,
+        watchedCustomFields,
+    ] = useWatch({
+        control: form.control,
+        name: [
+            "sameAddress",
+            "permanentAddress",
+            "gender",
+            "religion",
+            "caste",
+            "classroomId",
+            "admissionNumber",
+            "status",
+            "guardianRelationship",
+            "bloodGroup",
+            "transportationMode",
+            "feeQuota",
+            "customFields",
+        ],
+    });
     useEffect(() => {
         if (sameAddress) form.setValue("currentAddress", permAddress ?? "");
     }, [sameAddress, permAddress, form]);
 
-    const fieldsByTab: Record<string, FieldPath<AdmissionFormValues>[]> = {
+    const fieldsByTab: Record<TabKey, FieldPath<AdmissionFormValues>[]> = {
         account: ["firstName", "lastName", "email", "password", "gender", "religion", "caste", "motherTongue", "status"],
         academic: ["dateOfBirth", "admissionNumber", "rollNumber", "classroomId", "previousSchoolDetails"],
         guardian: ["guardianName", "guardianRelationship", "guardianPhone", "guardianEmail", "permanentAddress", "currentAddress", "sameAddress"],
@@ -282,7 +313,7 @@ export function SharedAdmissionForm({
         }
 
         if (isValid) {
-            const idx = TAB_ORDER.indexOf(activeTab as any);
+            const idx = TAB_ORDER.indexOf(activeTab);
             if (idx < TAB_ORDER.length - 1) {
                 setActiveTab(TAB_ORDER[idx + 1]);
             }
@@ -290,7 +321,7 @@ export function SharedAdmissionForm({
     };
 
     const handlePrev = () => {
-        const idx = TAB_ORDER.indexOf(activeTab as any);
+        const idx = TAB_ORDER.indexOf(activeTab);
         if (idx > 0) {
             setActiveTab(TAB_ORDER[idx - 1]);
         }
@@ -367,7 +398,7 @@ export function SharedAdmissionForm({
                 for (const cf of formConfig.customFields) {
                     const val = customFieldsVal[cf.name];
                     if (cf.required && (val === undefined || val === null || val === "")) {
-                        form.setError(`customFields.${cf.name}` as any, { message: "This field is required" });
+                        form.setError(`customFields.${cf.name}` as FieldPath<AdmissionFormValues>, { message: "This field is required" });
                         hasError = true;
                     }
                 }
@@ -382,43 +413,40 @@ export function SharedAdmissionForm({
 
             await onSubmitSuccess(fd);
         } catch (err: unknown) {
-            toast.error(
-                (err as { response?: { data?: { message?: string } } })
-                    ?.response?.data?.message ?? "Operation failed"
-            );
+            toast.error(getApiErrorMessage(err, "Operation failed"));
         }
     };
 
-    const onFormError = (errors: any) => {
+    const onFormError = (errors: FieldErrors<AdmissionFormValues>) => {
         const errorFields = Object.keys(errors);
         if (errorFields.length > 0) {
-            const firstErrorField = errorFields[0];
-            
-            let tabToActivate = "logistics"; // default for customFields or unknown fields
-            
+            const firstErrorField = errorFields[0] as FieldPath<AdmissionFormValues>;
+
+            let tabToActivate: TabKey = "logistics"; // default for customFields or unknown fields
+
             for (const tab of TAB_ORDER) {
-                if (fieldsByTab[tab]?.includes(firstErrorField as any)) {
+                if (fieldsByTab[tab]?.includes(firstErrorField)) {
                     tabToActivate = tab;
                     break;
                 }
             }
-            
+
             setActiveTab(tabToActivate);
             toast.error(`Please fix the errors in the ${TAB_LABELS[tabToActivate]} section.`);
         }
     };
 
     return (
-        <div className="flex flex-col h-full flex-1 min-h-0 bg-white dark:bg-zinc-950">
+        <div className="flex flex-col h-full flex-1 min-h-0 bg-background">
             <Form {...form}>
                     <form id="admission-form" onSubmit={form.handleSubmit(onSubmit, onFormError)}
                         className="flex flex-col flex-1 overflow-hidden">
-                        <Tabs value={activeTab} onValueChange={setActiveTab}
+                        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabKey)}
                             className="flex flex-col flex-1 overflow-hidden">
-                            <div className="mx-6 mt-6 mb-2 flex items-center justify-between border border-zinc-100 dark:border-zinc-800/80 p-4 rounded-2xl bg-zinc-50/50 dark:bg-zinc-900/20 shrink-0">
+                            <div className="mx-6 mt-6 mb-2 flex items-center justify-between border border-border/80 p-4 rounded-2xl bg-muted/30 shrink-0">
                                 {TAB_ORDER.map((tab, idx) => {
                                     const isActive = tab === activeTab;
-                                    const isCompleted = TAB_ORDER.indexOf(activeTab as any) > idx;
+                                    const isCompleted = TAB_ORDER.indexOf(activeTab) > idx;
                                     return (
                                         <div key={tab} 
                                             className="flex items-center flex-1 last:flex-initial cursor-pointer"
@@ -427,23 +455,23 @@ export function SharedAdmissionForm({
                                             <div className="flex items-center gap-2">
                                                 <div className={`h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-200
                                                     ${isCompleted
-                                                        ? "bg-purple-600 text-white"
+                                                        ? "bg-primary text-primary-foreground"
                                                         : isActive
-                                                            ? "bg-purple-600 text-white ring-4 ring-purple-100 dark:ring-purple-950/50"
-                                                            : "bg-zinc-100 dark:bg-zinc-900 text-zinc-400 dark:text-zinc-600"
+                                                            ? "bg-primary text-primary-foreground ring-4 ring-primary/15"
+                                                            : "bg-muted text-muted-foreground"
                                                     }`}
                                                 >
                                                     {isCompleted ? "✓" : idx + 1}
                                                 </div>
                                                 <span className={`text-xs font-semibold transition-colors duration-200
-                                                    ${isActive ? "text-purple-900 dark:text-purple-300 font-bold" : "text-zinc-500"}
+                                                    ${isActive ? "text-primary font-bold" : "text-muted-foreground"}
                                                 `}>
                                                     {TAB_LABELS[tab]}
                                                 </span>
                                             </div>
                                             {idx < TAB_ORDER.length - 1 && (
                                                 <div className={`flex-1 h-[2px] mx-4 rounded transition-colors duration-200
-                                                    ${isCompleted ? "bg-purple-600" : "bg-zinc-200 dark:bg-zinc-800"}
+                                                    ${isCompleted ? "bg-primary" : "bg-border"}
                                                 `} />
                                             )}
                                         </div>
@@ -460,7 +488,7 @@ export function SharedAdmissionForm({
                                             currentUrl={editTarget?.profilePhotoUrl ?? null}
                                             file={photoFile}
                                             onFile={setPhotoFile}
-                                            error={photoError}
+                                            error={null}
                                         />
                                         <div className="grid grid-cols-2 gap-3">
                                             <FField control={form.control} name="firstName" label="First Name *">
@@ -479,16 +507,17 @@ export function SharedAdmissionForm({
                                                     <Input type={showPassword ? "text" : "password"}
                                                         placeholder="Min. 8 characters"
                                                         className={`${inputCls} pr-10`} />
-                                                    <button type="button"
-                                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                                    <Button type="button" variant="ghost" size="icon-xs"
+                                                        aria-label={showPassword ? "Hide password" : "Show password"}
+                                                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground hover:bg-transparent"
                                                         onClick={() => setShowPassword(v => !v)}>
                                                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                                    </button>
+                                                    </Button>
                                                 </div>
                                             </FField>
                                         )}
                                         <FField control={form.control} name="gender" label="Gender *">
-                                            <Select onValueChange={v => form.setValue("gender", v)} value={form.watch("gender") ?? ""}>
+                                            <Select onValueChange={v => form.setValue("gender", v)} value={watchedGender ?? ""}>
                                                 <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                 <SelectContent>
                                                     {["Male", "Female", "Other", "Prefer not to say"].map(g => (
@@ -499,7 +528,7 @@ export function SharedAdmissionForm({
                                         </FField>
                                         <div className="grid grid-cols-2 gap-3">
                                             <FField control={form.control} name="religion" label="Religion">
-                                                <Select onValueChange={v => form.setValue("religion", v)} value={form.watch("religion") ?? ""}>
+                                                <Select onValueChange={v => form.setValue("religion", v)} value={watchedReligion ?? ""}>
                                                     <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                     <SelectContent>
                                                         {["Hindu", "Muslim", "Christian", "Sikh", "Jain", "Buddhist", "Other"].map(r => (
@@ -509,7 +538,7 @@ export function SharedAdmissionForm({
                                                 </Select>
                                             </FField>
                                             <FField control={form.control} name="caste" label="Caste / Category">
-                                                <Select onValueChange={v => form.setValue("caste", v)} value={form.watch("caste") ?? ""}>
+                                                <Select onValueChange={v => form.setValue("caste", v)} value={watchedCaste ?? ""}>
                                                     <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                     <SelectContent>
                                                         {["General", "OBC", "SC", "ST", "EWS", "Other"].map(c => (
@@ -530,7 +559,7 @@ export function SharedAdmissionForm({
                                             <>
                                                 <FField control={form.control} name="classroomId" label="Assign to Classroom (optional)">
                                                     <Select onValueChange={v => form.setValue("classroomId", v === "__none__" ? "" : v)}
-                                                        value={form.watch("classroomId") || "__none__"}>
+                                                        value={watchedClassroomId || "__none__"}>
                                                     <SelectTrigger className={inputCls}><SelectValue placeholder="No classroom" /></SelectTrigger>
                                                     <SelectContent>
                                                         <SelectItem value="__none__">— No classroom</SelectItem>
@@ -550,7 +579,7 @@ export function SharedAdmissionForm({
                                                     {isEdit ? (
                                                         <Input
                                                             disabled
-                                                            value={form.watch("admissionNumber") || "Auto-assigned"}
+                                                            value={watchedAdmissionNumber || "Auto-assigned"}
                                                             className={`${inputCls} bg-muted/50 cursor-not-allowed font-mono text-xs`}
                                                         />
                                                     ) : (
@@ -580,7 +609,7 @@ export function SharedAdmissionForm({
                                                                     type="button"
                                                                     variant={"outline"}
                                                                     className={cn(
-                                                                        "w-full h-9 rounded-lg bg-zinc-100 dark:bg-zinc-900/50 border-none justify-start text-left font-normal focus-visible:ring-1 focus-visible:ring-purple-500/50",
+                                                                        "w-full h-9 rounded-lg bg-muted/50 border border-border/60 justify-start text-left font-normal focus-visible:ring-1 focus-visible:ring-ring",
                                                                         !field.value && "text-muted-foreground"
                                                                     )}
                                                                 >
@@ -610,11 +639,11 @@ export function SharedAdmissionForm({
                                     </div>
                                     <FField control={form.control} name="previousSchoolDetails" label="Previous School Details">
                                         <Textarea placeholder="School name, class completed, transfer reason…"
-                                            className="bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg resize-none min-h-[80px]" />
+                                            className="bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg resize-none min-h-[80px]" />
                                     </FField>
                                     {!isPublic && (
                                         <FField control={form.control} name="status" label="Student Status">
-                                            <Select onValueChange={v => form.setValue("status", v as any)} value={form.watch("status") ?? "ACTIVE"}>
+                                            <Select onValueChange={v => form.setValue("status", v as NonNullable<AdmissionFormValues["status"]>)} value={watchedStatus ?? "ACTIVE"}>
                                                 <SelectTrigger className={inputCls}><SelectValue /></SelectTrigger>
                                                 <SelectContent>
                                                     {["ACTIVE", "SUSPENDED", "GRADUATED", "TRANSFERRED"].map(s => (
@@ -634,7 +663,7 @@ export function SharedAdmissionForm({
                                             <Input placeholder="e.g. Rajesh Sharma" className={inputCls} />
                                         </FField>
                                         <FField control={form.control} name="guardianRelationship" label="Relationship *">
-                                            <Select onValueChange={v => form.setValue("guardianRelationship", v)} value={form.watch("guardianRelationship") ?? ""}>
+                                            <Select onValueChange={v => form.setValue("guardianRelationship", v)} value={watchedGuardianRelationship ?? ""}>
                                                 <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                 <SelectContent>
                                                     {["Father", "Mother", "Guardian", "Sibling", "Other"].map(r => (
@@ -654,16 +683,15 @@ export function SharedAdmissionForm({
                                     </div>
                                     <FField control={form.control} name="permanentAddress" label="Permanent Address *">
                                         <Textarea placeholder="Full permanent address (min 5 characters)…"
-                                            className="bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg resize-none min-h-[70px]" />
+                                            className="bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg resize-none min-h-[70px]" />
                                     </FField>
                                     <FormField control={form.control} name="sameAddress"
                                         render={({ field }) => (
                                             <FormItem className="flex items-center gap-2 space-y-0">
                                                 <FormControl>
-                                                    <Checkbox checked={field.value ?? false} onCheckedChange={field.onChange}
-                                                        className="data-[state=checked]:bg-purple-700 data-[state=checked]:border-purple-700" />
+                                                    <Checkbox checked={field.value ?? false} onCheckedChange={field.onChange} />
                                                 </FormControl>
-                                                <FormLabel className="text-xs font-semibold text-purple-900/70 dark:text-zinc-400 cursor-pointer">
+                                                <FormLabel className="text-xs font-semibold text-muted-foreground cursor-pointer">
                                                     Current address same as permanent
                                                 </FormLabel>
                                             </FormItem>
@@ -671,7 +699,7 @@ export function SharedAdmissionForm({
                                     />
                                     <FField control={form.control} name="currentAddress" label="Current Address">
                                         <Textarea placeholder="Current / correspondence address…" disabled={sameAddress ?? false}
-                                            className="bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg resize-none min-h-[70px] disabled:opacity-60" />
+                                            className="bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg resize-none min-h-[70px] disabled:opacity-60" />
                                     </FField>
                                 </TabsContent>
 
@@ -683,7 +711,7 @@ export function SharedAdmissionForm({
                                             <Input placeholder="Aadhaar / passport no." className={inputCls} />
                                         </FField>
                                         <FField control={form.control} name="bloodGroup" label="Blood Group">
-                                            <Select onValueChange={v => form.setValue("bloodGroup", v)} value={form.watch("bloodGroup") ?? ""}>
+                                            <Select onValueChange={v => form.setValue("bloodGroup", v)} value={watchedBloodGroup ?? ""}>
                                                 <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                 <SelectContent>
                                                     {["A+", "A−", "B+", "B−", "AB+", "AB−", "O+", "O−"].map(bg => (
@@ -695,7 +723,7 @@ export function SharedAdmissionForm({
                                     </div>
                                     <div className="grid grid-cols-2 gap-3">
                                         <FField control={form.control} name="transportationMode" label="Transportation Mode">
-                                            <Select onValueChange={v => form.setValue("transportationMode", v as any)} value={form.watch("transportationMode") ?? ""}>
+                                            <Select onValueChange={v => form.setValue("transportationMode", v as NonNullable<AdmissionFormValues["transportationMode"]>)} value={watchedTransportationMode ?? ""}>
                                                 <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                 <SelectContent>
                                                     <SelectItem value="SCHOOL_BUS">School Bus</SelectItem>
@@ -705,7 +733,7 @@ export function SharedAdmissionForm({
                                             </Select>
                                         </FField>
                                         <FField control={form.control} name="feeQuota" label="Fee Quota">
-                                            <Select onValueChange={v => form.setValue("feeQuota", v as any)} value={form.watch("feeQuota") ?? "REGULAR"}>
+                                            <Select onValueChange={v => form.setValue("feeQuota", v as NonNullable<AdmissionFormValues["feeQuota"]>)} value={watchedFeeQuota ?? "REGULAR"}>
                                                 <SelectTrigger className={inputCls}><SelectValue /></SelectTrigger>
                                                 <SelectContent>
                                                     <SelectItem value="REGULAR">Regular</SelectItem>
@@ -718,7 +746,7 @@ export function SharedAdmissionForm({
                                     </div>
                                     <FField control={form.control} name="medicalNotes" label="Medical Notes">
                                         <Textarea placeholder="Allergies, conditions, medications or special needs…"
-                                            className="bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg resize-none min-h-[80px]" />
+                                            className="bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg resize-none min-h-[80px]" />
                                     </FField>
 
                                     <div className="pt-2">
@@ -732,12 +760,12 @@ export function SharedAdmissionForm({
                                         />
                                         <DocumentPicker 
                                             label="Birth Certificate" 
-                                            currentUrl={(editTarget as any)?.birthCertificateUrl ?? null} 
+                                            currentUrl={editTarget?.birthCertificateUrl ?? null} 
                                             file={birthCertFile} onFile={setBirthCertFile} 
                                         />
                                         <DocumentPicker 
                                             label="Aadhar / ID Proof" 
-                                            currentUrl={(editTarget as any)?.nationalIdProofUrl ?? null} 
+                                            currentUrl={editTarget?.nationalIdProofUrl ?? null} 
                                             file={idProofFile} onFile={setIdProofFile} 
                                         />
                                     </div>
@@ -771,15 +799,18 @@ export function SharedAdmissionForm({
                                                 <p className={sectionHd}>Additional Information (Custom Fields)</p>
                                             </div>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                {formConfig.customFields.map((field: any) => (
-                                                    <FField key={field.name} control={form.control} name={`customFields.${field.name}` as any} label={`${field.label} ${field.required ? '*' : ''}`}>
+                                                {formConfig.customFields.map((field) => {
+                                                    const fieldPath = `customFields.${field.name}` as FieldPath<AdmissionFormValues>;
+                                                    const currentCustomVal = watchedCustomFields?.[field.name];
+                                                    return (
+                                                    <FField key={field.name} control={form.control} name={fieldPath} label={`${field.label} ${field.required ? '*' : ''}`}>
                                                         {field.type === 'textarea' ? (
-                                                            <Textarea placeholder={field.label} className="bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg resize-none min-h-[80px]" />
+                                                            <Textarea placeholder={field.label} className="bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg resize-none min-h-[80px]" />
                                                         ) : field.type === 'dropdown' ? (
-                                                            <Select onValueChange={v => form.setValue(`customFields.${field.name}` as any, v)} value={form.watch(`customFields.${field.name}` as any) ?? ""}>
+                                                            <Select onValueChange={v => form.setValue(fieldPath, v)} value={typeof currentCustomVal === 'string' ? currentCustomVal : ""}>
                                                                 <SelectTrigger className={inputCls}><SelectValue placeholder="Select…" /></SelectTrigger>
                                                                 <SelectContent>
-                                                                    {field.options?.map((opt: string) => (
+                                                                    {field.options?.map((opt) => (
                                                                         <SelectItem key={opt} value={opt}>{opt}</SelectItem>
                                                                     ))}
                                                                 </SelectContent>
@@ -787,15 +818,16 @@ export function SharedAdmissionForm({
                                                         ) : field.type === 'checkbox' ? (
                                                             <div className="flex items-center h-9">
                                                                 <Checkbox 
-                                                                    checked={form.watch(`customFields.${field.name}` as any) ?? false}
-                                                                    onCheckedChange={(c) => form.setValue(`customFields.${field.name}` as any, c)}
+                                                                    checked={Boolean(currentCustomVal)}
+                                                                    onCheckedChange={(c) => form.setValue(fieldPath, Boolean(c))}
                                                                 />
                                                             </div>
                                                         ) : (
                                                             <Input type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : field.type === 'email' ? 'email' : 'text'} placeholder={field.label} className={inputCls} />
                                                         )}
                                                     </FField>
-                                                ))}
+                                                    );
+                                                })}
                                             </div>
                                         </>
                                     )}
@@ -859,7 +891,7 @@ function TabNavButtons({
             )}
             {next && (
                 <Button type="button" variant="outline" size="sm"
-                    className="h-9 rounded-xl border-purple-200 dark:border-zinc-700 text-purple-700 dark:text-purple-400 font-semibold text-xs hover:bg-purple-600/5"
+                    className="h-9 rounded-xl border-primary/30 text-primary font-semibold text-xs hover:bg-primary/5"
                     onClick={onNext}>
                     {TAB_LABELS[next]} →
                 </Button>
@@ -910,10 +942,10 @@ function buildDefaults(s: Student | null | undefined): AdmissionFormValues {
         email: s.account.email,
         password: "",
         gender: s.gender ?? "",
-        religion: (s as any).religion ?? "",
-        caste: (s as any).caste ?? "",
-        motherTongue: (s as any).motherTongue ?? "",
-        admissionNumber: (s as any).admissionNumber || "",
+        religion: s.religion ?? "",
+        caste: s.caste ?? "",
+        motherTongue: s.motherTongue ?? "",
+        admissionNumber: s.admissionNumber || "",
         rollNumber: currentRollNumber,
         classroomId: currentClassroomId,
         dateOfBirth: s.dateOfBirth ?? "",
@@ -931,11 +963,11 @@ function buildDefaults(s: Student | null | undefined): AdmissionFormValues {
         transportationMode: s.transportationMode ?? "WALKER",
         feeQuota: s.feeQuota ?? "REGULAR",
         medicalNotes: s.medicalNotes ?? "",
-        bankAccountNumber: (s as any).bankAccountNumber ?? "",
-        bankIfscCode: (s as any).bankIfscCode ?? "",
-        bankName: (s as any).bankName ?? "",
-        bankBranch: (s as any).bankBranch ?? "",
-        bankMicrNumber: (s as any).bankMicrNumber ?? "",
-        customFields: (s as any).customFieldResponses || {},
+        bankAccountNumber: s.bankAccountNumber ?? "",
+        bankIfscCode: s.bankIfscCode ?? "",
+        bankName: s.bankName ?? "",
+        bankBranch: s.bankBranch ?? "",
+        bankMicrNumber: s.bankMicrNumber ?? "",
+        customFields: s.customFieldResponses || {},
     };
 }

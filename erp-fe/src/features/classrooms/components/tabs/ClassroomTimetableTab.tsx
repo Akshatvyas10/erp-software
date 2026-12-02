@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
@@ -85,7 +86,7 @@ function AddSubjectDialog({ open, onOpenChange, classroomId, onSuccess }: AddSub
         defaultValues: { subjectId: "", teacherId: "" },
     });
 
-    const selectedSubjectId = form.watch("subjectId");
+    const selectedSubjectId = useWatch({ control: form.control, name: "subjectId" });
 
     const availableTeachers = useMemo(() => {
         if (!selectedSubjectId) return teachers;
@@ -93,10 +94,11 @@ function AddSubjectDialog({ open, onOpenChange, classroomId, onSuccess }: AddSub
         if (!selectedSubject) return teachers;
 
         return teachers.filter(t => {
-            let tSubjects: any[] = [];
+            let tSubjects: unknown[] = [];
             if (typeof t.subjects === 'string') {
                 try {
-                    tSubjects = JSON.parse(t.subjects);
+                    const parsed: unknown = JSON.parse(t.subjects);
+                    tSubjects = Array.isArray(parsed) ? parsed : [parsed];
                 } catch {
                     tSubjects = [t.subjects];
                 }
@@ -128,13 +130,13 @@ function AddSubjectDialog({ open, onOpenChange, classroomId, onSuccess }: AddSub
         }
     };
 
-    const inputCls = "h-9 bg-zinc-100 dark:bg-zinc-900/50 border-none focus-visible:ring-1 focus-visible:ring-purple-500/50 rounded-lg focus-visible:outline-none";
+    const inputCls = "h-9 bg-muted/50 border border-border/60 focus-visible:ring-1 focus-visible:ring-ring rounded-lg focus-visible:outline-none";
     const labelCls = "text-[10px] font-bold uppercase tracking-wider text-muted-foreground";
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md p-0 rounded-2xl border border-border/80 shadow-2xl bg-white dark:bg-zinc-950">
-                <DialogHeader className="px-6 py-5 bg-muted/40 dark:bg-purple-950/10 border-b border-border">
+            <DialogContent className="sm:max-w-md p-0 rounded-2xl border border-border/80 shadow-2xl bg-card">
+                <DialogHeader className="px-6 py-5 bg-muted/40 border-b border-border">
                     <DialogTitle className="text-lg font-bold tracking-tight text-foreground">Add Subject</DialogTitle>
                 </DialogHeader>
                 <div className="p-6">
@@ -288,9 +290,10 @@ function BookSlotDialog({ open, onOpenChange, classroomId, dayOfWeek, period, on
             onSuccess();
             onOpenChange(false);
         },
-        onError: (err: any) => {
-            const status = err?.response?.status;
-            const errorMsg = err?.response?.data?.message || "Failed to book slot";
+        onError: (err: unknown) => {
+            const axiosErr = err as { response?: { status?: number; data?: { message?: string } } };
+            const status = axiosErr?.response?.status;
+            const errorMsg = getApiErrorMessage(err, "Failed to book slot");
             const isConflict = status === 409 || errorMsg.toLowerCase().includes("conflict") || errorMsg.toLowerCase().includes("clash") || errorMsg.toLowerCase().includes("already");
 
             if (isConflict) {
@@ -457,8 +460,8 @@ export function ClassroomTimetableTab({
             toast.success("Substitute teacher cancelled");
             refetchSubstitutes();
         },
-        onError: (err: any) => {
-            toast.error(err?.response?.data?.message || "Failed to cancel substitute");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to cancel substitute"));
         }
     });
 
@@ -616,12 +619,12 @@ export function ClassroomTimetableTab({
         <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-xs font-bold uppercase tracking-wider text-purple-900/50 dark:text-zinc-500">
+                    <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         {periods.length} Lecture{periods.length !== 1 ? "s" : ""} configured
                     </p>
 
                     {/* Week Selector / Date-Scope Controls */}
-                    <div className="flex items-center bg-muted/60 dark:bg-zinc-900/70 p-1 rounded-xl border border-border/80 text-xs shadow-2xs gap-1">
+                    <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border/80 text-xs shadow-2xs gap-1">
                         <Button
                             variant="ghost"
                             size="icon"

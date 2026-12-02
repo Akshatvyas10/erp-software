@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+import type { Teacher } from "@/types/erp";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,7 +55,7 @@ export interface ExamOptionDefinition {
     }[];
 }
 
-export const EXAM_ACADEMIC_SYSTEMS: Record<number, ExamOptionDefinition> = {
+const EXAM_ACADEMIC_SYSTEMS: Record<number, ExamOptionDefinition> = {
     // ── 1 Exam Model ────────────────────────────────────────────────────────
     1: {
         count: 1,
@@ -226,7 +228,7 @@ export function DepartmentsConfigSection() {
     });
 
     // Fetch teachers for HOD
-    const { data: teachers = [] } = useQuery({
+    const { data: teachers = [] } = useQuery<Teacher[]>({
         queryKey: ["teachers-select"],
         queryFn: async () => {
             const res = await api.get("/teachers");
@@ -312,8 +314,8 @@ export function DepartmentsConfigSection() {
             setDeptName("");
             setHeadId("");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to save department configuration");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to save department configuration"));
         }
     });
 
@@ -326,8 +328,8 @@ export function DepartmentsConfigSection() {
             queryClient.invalidateQueries({ queryKey: ["test-exam-rules"] });
             toast.success("Department deleted");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete department");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete department"));
         }
     });
 
@@ -508,7 +510,7 @@ export function DepartmentsConfigSection() {
                                         </SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="">-- None / Unassigned --</SelectItem>
-                                            {teachers.map((t: any) => (
+                                            {teachers.map((t) => (
                                                 <SelectItem key={t.id} value={t.id}>
                                                     {t.account?.firstName} {t.account?.lastName}
                                                 </SelectItem>
@@ -592,12 +594,15 @@ export function DepartmentsConfigSection() {
                                             <div className="flex items-start justify-between">
                                                 <div className="space-y-1">
                                                     <div className="flex items-center gap-2">
-                                                        <input
-                                                            type="radio"
-                                                            checked={isSelected}
-                                                            onChange={() => setSelectedTestOptionId(opt.id)}
-                                                            className="text-blue-600 focus:ring-blue-500"
-                                                        />
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center shrink-0 ${isSelected
+                                                                    ? "border-primary bg-primary/15"
+                                                                    : "border-muted-foreground/50 bg-background"
+                                                                }`}
+                                                        >
+                                                            {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+                                                        </span>
                                                         <span className="font-bold text-xs text-foreground">{opt.label}</span>
                                                     </div>
                                                     <p className="text-[11px] text-muted-foreground pl-5">{opt.description}</p>

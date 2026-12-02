@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format } from "date-fns";
 import { ClipboardCheck, CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,19 +22,16 @@ export interface ClassroomAttendanceTabProps {
 export function ClassroomAttendanceTab({ classroomId, canEdit }: ClassroomAttendanceTabProps) {
     const { can } = usePermissions();
     const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-    const [isEditing, setIsEditing] = useState(false);
+    const [editOverride, setEditOverride] = useState<{ dateStr: string; value: boolean } | null>(null);
     const dateStr = format(selectedDate, 'yyyy-MM-dd');
 
     const { data: existingAttendance, isLoading: attendanceLoading, refetch } = useClassroomAttendance(classroomId, dateStr);
 
-    // Auto-switch mode based on whether attendance exists for the selected date
-    useEffect(() => {
-        if (existingAttendance) {
-            setIsEditing(existingAttendance.length === 0);
-        }
-    }, [dateStr, existingAttendance]);
-
-    const hasAttendance = existingAttendance && existingAttendance.length > 0;
+    const hasAttendance = Boolean(existingAttendance && existingAttendance.length > 0);
+    const isEditing = editOverride?.dateStr === dateStr
+        ? editOverride.value
+        : Boolean(existingAttendance && existingAttendance.length === 0);
+    const setIsEditing = (value: boolean) => setEditOverride({ dateStr, value });
     const isAllowedToEdit = canEdit || (hasAttendance ? can("attendance", "update") : can("attendance", "create"));
 
     return (
@@ -89,7 +86,7 @@ export function ClassroomAttendanceTab({ classroomId, canEdit }: ClassroomAttend
             </div>
             
             {!isEditing && hasAttendance ? (
-                <AttendanceChart attendance={existingAttendance} />
+                <AttendanceChart attendance={existingAttendance || []} />
             ) : (
                 <AttendanceGrid 
                     classroomId={classroomId} 

@@ -21,6 +21,7 @@ type ForgotPasswordValues = z.infer<typeof forgotPasswordSchema>;
 import { useState, useEffect } from "react";
 import api from "@/lib/api";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 export default function ForgotPassword() {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,10 +55,11 @@ export default function ForgotPassword() {
       setEmailSent(true);
       setCountdown(30); // 30-second cooldown timer for resend
       toast.success(res.data.message || "Password reset link sent to your registered email!");
-    } catch (err: any) {
-      const errorMsg =
-        err.response?.data?.message ||
-        "No account found. Check your username, email or mobile number and try again.";
+    } catch (err: unknown) {
+      const errorMsg = getApiErrorMessage(
+        err,
+        "No account found. Check your username, email or mobile number and try again."
+      );
       setErrorMessage(errorMsg);
     } finally {
       setIsSubmitting(false);
@@ -147,14 +149,16 @@ export default function ForgotPassword() {
             <div className="text-center pt-2">
               <p className="text-xs text-muted-foreground">
                 Didn't receive the email?{" "}
-                <button
+                <Button
                   type="button"
+                  variant="link"
+                  size="xs"
                   onClick={handleResend}
                   disabled={countdown > 0 || isSubmitting}
-                  className="font-semibold text-primary hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer disabled:cursor-not-allowed transition-opacity"
+                  className="h-auto p-0 font-semibold text-primary"
                 >
                   {countdown > 0 ? `Resend email (${countdown}s)` : "Click to resend"}
-                </button>
+                </Button>
               </p>
             </div>
           )}

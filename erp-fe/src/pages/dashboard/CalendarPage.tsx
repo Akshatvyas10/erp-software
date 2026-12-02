@@ -3,6 +3,7 @@ import { CalendarGrid } from '../../components/calendar/CalendarGrid';
 import { EventFormDialog } from '../../components/calendar/EventFormDialog';
 import { useEvents, useCreateEvent, useUpdateEvent, type CalendarEvent } from '../../hooks/useEvents';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 import { BulkHolidayDialog } from '../../components/calendar/BulkHolidayDialog';
 import { usePermissions } from '../../store/hooks';
 import { Button } from '../../components/ui/button';
@@ -38,13 +39,13 @@ export default function CalendarPage() {
                 { id: selectedEvent.id, data },
                 {
                     onSuccess: () => toast.success('Event updated successfully'),
-                    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to update event'),
+                    onError: (err: unknown) => toast.error(getApiErrorMessage(err, 'Failed to update event')),
                 }
             );
         } else {
             createEvent.mutate(data, {
                 onSuccess: () => toast.success('Event created successfully'),
-                onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to create event'),
+                onError: (err: unknown) => toast.error(getApiErrorMessage(err, 'Failed to create event')),
             });
         }
     };

@@ -44,7 +44,10 @@ export function CertificateContentEditor({
 
     const extraLines = editable.extraLines || [];
 
-    const updateField = (field: keyof NonNullable<TemplateDesignConfig["editableContent"]>, val: any) => {
+    const updateField = <K extends keyof NonNullable<TemplateDesignConfig["editableContent"]>>(
+        field: K,
+        val: NonNullable<TemplateDesignConfig["editableContent"]>[K]
+    ) => {
         onChange({
             ...editable,
             [field]: val

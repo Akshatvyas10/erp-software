@@ -16,9 +16,7 @@ export interface OverviewSummaryCardsProps {
 }
 
 export function OverviewSummaryCards({
-    classroom: _classroom,
     stats,
-    studentCount: _studentCount = 0,
     isLoading = false
 }: OverviewSummaryCardsProps) {
     if (isLoading) {

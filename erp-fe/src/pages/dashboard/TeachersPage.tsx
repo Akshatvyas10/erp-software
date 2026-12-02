@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import type { Teacher, Pagination } from "@/types/erp";
+import type { DocumentTemplateItem } from "@/features/school-config/api/documentTemplateApi";
 import { usePermissions } from "@/store/hooks";
 import PermissionGate from "@/components/auth/PermissionGate";
 
@@ -83,7 +85,7 @@ export default function TeachersPage() {
     // ID Card Generation States
     const [idCardDialogOpen, setIdCardDialogOpen] = useState(false);
     const [generatedIdCardPayload, setGeneratedIdCardPayload] = useState<{
-        template: any;
+        template: DocumentTemplateItem | null;
         cards: TeacherCardItem[];
     }>({ template: null, cards: [] });
 
@@ -103,8 +105,8 @@ export default function TeachersPage() {
             });
             setIdCardDialogOpen(true);
             toast.success(`Loaded ${res.total} Faculty ID Card${res.total > 1 ? "s" : ""}!`, { id: "tch-id-gen" });
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to generate faculty ID cards", { id: "tch-id-gen" });
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, "Failed to generate faculty ID cards"), { id: "tch-id-gen" });
         }
     };
 
@@ -136,8 +138,8 @@ export default function TeachersPage() {
             setTeacherToEdit(null);
             qc.invalidateQueries({ queryKey: ["teachers"] });
         },
-        onError: (err: any) => {
-            toast.error(err?.response?.data?.message || "Failed to update teacher profile");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update teacher profile"));
         }
     });
 
@@ -167,8 +169,8 @@ export default function TeachersPage() {
             setIsCreateOpen(false);
             qc.invalidateQueries({ queryKey: ["teachers"] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to create teacher profile");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create teacher profile"));
         },
     });
 
@@ -180,8 +182,8 @@ export default function TeachersPage() {
             setTeacherToDelete(null);
             qc.invalidateQueries({ queryKey: ["teachers"] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete teacher profile");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete teacher profile"));
         },
     });
 

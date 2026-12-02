@@ -108,8 +108,9 @@ export function ManageLecturesDialog({
             onSuccess();
             onOpenChange(false);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to generate periods");
+        onError: (err: unknown) => {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            toast.error(msg || "Failed to generate periods");
         },
     });
 

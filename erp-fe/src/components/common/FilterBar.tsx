@@ -40,12 +40,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             className="pl-9 h-9 text-xs bg-background"
           />
           {searchQuery && (
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Clear search"
               onClick={() => onSearchChange('')}
-              className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             >
-              <X className="w-4 h-4" />
-            </button>
+              <X className="w-3.5 h-3.5" />
+            </Button>
           )}
         </div>
       )}

@@ -247,15 +247,20 @@ export function clearReturnUrl(): void {
  * 3. Verify user's role and permission access for the matched route.
  * 4. Fall back safely to role-based dashboard if any check fails.
  */
+interface RedirectUserLike {
+  Roles?: Array<{ name?: string } | string>;
+  role?: string;
+}
+
 export function resolvePostLoginDestination(
-  user: any,
+  user: RedirectUserLike | null | undefined,
   searchParamsOrQueryString?: URLSearchParams | string,
   canCheck?: (resource: string, action: string) => boolean,
   fallbackOverride?: string,
   options?: { peekOnly?: boolean }
 ): string {
-  const userRoles = (user?.Roles || []).map((r: any) =>
-    String(r?.name || r).toLowerCase()
+  const userRoles = (user?.Roles || []).map((r) =>
+    String(typeof r === "string" ? r : r?.name || r).toLowerCase()
   );
 
   const isStudentOnly =

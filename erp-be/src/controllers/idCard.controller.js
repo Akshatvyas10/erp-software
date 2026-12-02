@@ -6,6 +6,9 @@ import { success, error } from '../utils/apiResponse.js';
 import db from '../models/index.js';
 const { Classroom } = db;
 
+import { generateStudentIdCardPdfStream } from '../utils/idCardPdf.js';
+import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
+
 export const generateStudentCardsSchema = z.object({
     classroomId: z.string().uuid().optional(),
     studentIds: z.array(z.string().uuid()).optional(),
@@ -82,9 +85,36 @@ export const generateTeacherIdCards = async (req, res, next) => {
  */
 export const getMyIdCard = async (req, res, next) => {
     try {
-        const result = await idCardService.getMyStudentIdCard(req.user.id);
+        const result = await idCardService.getMyStudentIdCard(req.user);
         return success(res, result, 'Student ID card fetched successfully');
     } catch (err) {
+        if (err.statusCode === 404) {
+            return error(res, err.message, 404);
+        }
+        next(err);
+    }
+};
+
+/**
+ * Download Student's Own ID Card as PDF
+ */
+export const downloadMyIdCardPdf = async (req, res, next) => {
+    try {
+        const result = await idCardService.getMyStudentIdCard(req.user);
+        if (!result.card) {
+            return error(res, 'Student ID card data not found', 404);
+        }
+
+        const pdfStream = generateStudentIdCardPdfStream({
+            card: result.card,
+            schoolInfo: result.school
+        });
+
+        streamPdfResponse(res, pdfStream, `Student_ID_Card_${result.card.admissionNumber || 'Card'}.pdf`, next);
+    } catch (err) {
+        if (err.statusCode === 404) {
+            return error(res, err.message, 404);
+        }
         next(err);
     }
 };

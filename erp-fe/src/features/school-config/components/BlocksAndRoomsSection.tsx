@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Building, DoorOpen, Trash2, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,8 +81,8 @@ export function BlocksAndRoomsSection() {
             setBlockCode("");
             setBlockDesc("");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to create block");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create block"));
         }
     });
 
@@ -95,8 +96,8 @@ export function BlocksAndRoomsSection() {
             queryClient.invalidateQueries({ queryKey: ["classroom-rooms"] });
             toast.success("Block deleted");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete block");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete block"));
         }
     });
 
@@ -120,8 +121,8 @@ export function BlocksAndRoomsSection() {
             setRoomNumber("");
             setCapacity(40);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to create room");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create room"));
         }
     });
 
@@ -135,8 +136,8 @@ export function BlocksAndRoomsSection() {
             queryClient.invalidateQueries({ queryKey: ["building-blocks"] });
             toast.success("Room deleted");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete room");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete room"));
         }
     });
 
@@ -373,7 +374,7 @@ export function BlocksAndRoomsSection() {
                     <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1.5">
                             <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Room Type</label>
-                            <Select value={roomType} onValueChange={(v: any) => setRoomType(v)}>
+                            <Select value={roomType} onValueChange={(v) => setRoomType(v as "CLASSROOM" | "LAB" | "LIBRARY" | "ACTIVITY_ROOM" | "AUDITORIUM")}>
                                 <SelectTrigger>
                                     <SelectValue />
                                 </SelectTrigger>

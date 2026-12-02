@@ -34,7 +34,7 @@ export default function RequestAccess() {
     },
   });
 
-  const onSubmit = async (_values: RequestAccessValues) => {
+  const onSubmit = async () => {
     try {
       setIsSubmitting(true);
       await new Promise((r) => setTimeout(r, 1000));

@@ -71,7 +71,7 @@ export default function StudentFeesPage() {
     enabled: !!studentId,
   });
 
-  const invoices = ledgerData?.invoices || [];
+  const invoices = useMemo(() => ledgerData?.invoices || [], [ledgerData?.invoices]);
   const payments = ledgerData?.payments || [];
   const summary = ledgerData?.summary || {
     totalBilled: 0,
@@ -83,7 +83,7 @@ export default function StudentFeesPage() {
     invoicesCount: 0,
     paymentsCount: 0,
   };
-  const academicSessions = ledgerData?.academicSessions || [];
+  const academicSessions = useMemo(() => ledgerData?.academicSessions || [], [ledgerData?.academicSessions]);
   const activeReminders = ledgerData?.activeReminders || [];
   const advanceCredit = Number(student?.feeAdvanceCredit || summary.advanceCredit || 0);
 

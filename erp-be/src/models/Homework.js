@@ -42,7 +42,12 @@ const Homework = sequelize.define('Homework', {
     tableName: 'homeworks',
     timestamps: true,
     createdAt: 'created_at',
-    updatedAt: 'updated_at'
+    updatedAt: 'updated_at',
+    indexes: [
+        { fields: ['classroom_id', 'status'] },
+        { fields: ['subject_id'] },
+        { fields: ['teacher_id'] },
+    ],
 });
 
 export default Homework;

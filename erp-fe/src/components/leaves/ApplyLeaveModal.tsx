@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { format, parseISO, isValid, isBefore, startOfDay, addDays } from "date-fns";
@@ -168,37 +168,38 @@ export function ApplyLeaveModal({
         },
     });
 
-    const mode = form.watch("mode");
-    const singleDate = form.watch("singleDate");
-    const fromDate = form.watch("fromDate");
-    const toDate = form.watch("toDate");
-    const selectedLeaveTypeId = form.watch("leaveTypeId");
+    const mode = useWatch({ control: form.control, name: "mode" });
+    const singleDate = useWatch({ control: form.control, name: "singleDate" });
+    const fromDate = useWatch({ control: form.control, name: "fromDate" });
+    const toDate = useWatch({ control: form.control, name: "toDate" });
+    const selectedLeaveTypeId = useWatch({ control: form.control, name: "leaveTypeId" });
+
+    const activeFrom = mode === "single" ? singleDate : fromDate;
+    const activeTo = mode === "single" ? singleDate : toDate;
+    const isRangeValid = Boolean(
+        activeFrom &&
+        activeTo &&
+        isValid(parseISO(activeFrom)) &&
+        isValid(parseISO(activeTo)) &&
+        !isBefore(startOfDay(parseISO(activeTo)), startOfDay(parseISO(activeFrom)))
+    );
 
     // Recalculate working days whenever date inputs change
     useEffect(() => {
-        const from = mode === "single" ? singleDate : fromDate;
-        const to = mode === "single" ? singleDate : toDate;
-
-        if (!from || !to) {
-            setCalcResult(null);
+        if (!isRangeValid || !activeFrom || !activeTo) {
             return;
         }
 
-        const parsedFrom = parseISO(from);
-        const parsedTo = parseISO(to);
-
-        if (!isValid(parsedFrom) || !isValid(parsedTo) || isBefore(startOfDay(parsedTo), startOfDay(parsedFrom))) {
-            setCalcResult(null);
-            return;
-        }
+        const parsedFrom = parseISO(activeFrom);
+        const parsedTo = parseISO(activeTo);
 
         let isMounted = true;
         const checkDays = async () => {
             try {
                 setIsCalculating(true);
                 const res = await api.post("/teacher-leaves/calculate-days", {
-                    fromDate: from,
-                    toDate: to,
+                    fromDate: activeFrom,
+                    toDate: activeTo,
                     leaveTypeId: selectedLeaveTypeId,
                 });
                 if (isMounted) {
@@ -227,7 +228,7 @@ export function ApplyLeaveModal({
         return () => {
             isMounted = false;
         };
-    }, [mode, singleDate, fromDate, toDate, selectedLeaveTypeId]);
+    }, [isRangeValid, activeFrom, activeTo, selectedLeaveTypeId]);
 
     const handleFormSubmit = (values: LeaveFormInputValues) => {
         const payload: LeaveFormPayload = {

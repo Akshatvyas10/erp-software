@@ -99,8 +99,9 @@ export function TransferSectionDialog({
             onOpenChange(false);
             setTargetClassroomId("");
             setReason("");
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to transfer student");
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+            toast.error(msg || "Failed to transfer student");
         } finally {
             setIsLoading(false);
         }

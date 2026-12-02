@@ -88,7 +88,7 @@ export interface TeacherCardItem {
 
 export interface GeneratedIdCardsResponse<T = StudentCardItem | TeacherCardItem> {
     template: DocumentTemplateItem | null;
-    school: any;
+    school: StudentCardItem["schoolInfo"] | null;
     cards: T[];
     total: number;
 }

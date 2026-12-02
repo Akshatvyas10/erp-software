@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { ResponsiveModal } from "@/components/common/ResponsiveModal";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { usePermissions } from "@/store/hooks";
 import { useDebounce } from "@/hooks/use-debounce";
 import PermissionGate from "@/components/auth/PermissionGate";
@@ -199,8 +200,8 @@ function CreatePermissionDialog({ open, onClose, onSaved }: {
             await api.post("/permissions", { name, resource, action, description });
             toast.success("Permission created");
             onSaved();
-        } catch (e: any) {
-            toast.error(e.response?.data?.message ?? "Failed to create permission");
+        } catch (e: unknown) {
+            toast.error(getApiErrorMessage(e, "Failed to create permission"));
         } finally {
             setSaving(false);
         }

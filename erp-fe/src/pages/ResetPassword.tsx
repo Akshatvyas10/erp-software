@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import api from "@/lib/api";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -60,8 +61,8 @@ export default function ResetPassword() {
       setTimeout(() => {
         navigate("/login");
       }, 2500);
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to reset password. Token may have expired.");
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, "Failed to reset password. Token may have expired."));
     } finally {
       setIsSubmitting(false);
     }
@@ -130,13 +131,16 @@ export default function ResetPassword() {
                       autoComplete="new-password"
                       {...field}
                     />
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary transition-colors focus:outline-none"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary hover:bg-transparent"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                    </Button>
                   </div>
                 </FormControl>
                 <FormMessage />
@@ -160,13 +164,16 @@ export default function ResetPassword() {
                       autoComplete="new-password"
                       {...field}
                     />
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary transition-colors focus:outline-none"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary hover:bg-transparent"
                     >
                       {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                    </Button>
                   </div>
                 </FormControl>
                 <FormMessage />

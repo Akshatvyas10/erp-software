@@ -26,7 +26,26 @@ interface IssueDocumentModalProps {
     onClose: () => void;
     schoolName?: string;
     logoUrl?: string;
-    schoolInfo?: any;
+    schoolInfo?: {
+        schoolName?: string;
+        tagline?: string;
+        address?: string;
+        phone?: string;
+        primaryPhone?: string;
+        secondaryPhone?: string;
+        email?: string;
+        website?: string;
+        logoUrl?: string;
+        watermarkUrl?: string;
+        boardType?: string;
+        affiliationNumber?: string;
+        schoolCode?: string;
+        principalSignatureUrl?: string;
+        stampUrl?: string;
+        authorizedSignatoryName?: string;
+        authorizedSignatoryDesignation?: string;
+        updatedAt?: string;
+    };
 }
 
 export function IssueDocumentModal({

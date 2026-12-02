@@ -3,12 +3,12 @@ import api from '@/lib/api';
 import type { User } from '@/types/erp';
 import { queryKeys } from '@/lib/queryKeys';
 
-export interface UsersQueryParams {
+export type UsersQueryParams = {
   page?: number;
   limit?: number;
   role?: string;
   search?: string;
-}
+};
 
 export interface UsersResponse {
   users: User[];

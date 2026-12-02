@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Loader2, Hash } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import type { ClassroomEnrollment } from "@/types/erp";
 
 interface EditRollNumberDialogProps {
@@ -30,14 +31,11 @@ export function EditRollNumberDialog({
     classroomId,
     onSuccess,
 }: EditRollNumberDialogProps) {
-    const [rollNumber, setRollNumber] = useState("");
+    const dialogKey = `${open}-${enrollment?.student?.id ?? ""}-${enrollment?.rollNumber ?? ""}`;
+    const [rollDraft, setRollDraft] = useState<{ key: string; value: string } | null>(null);
+    const rollNumber = rollDraft?.key === dialogKey ? rollDraft.value : (enrollment?.rollNumber || "");
+    const setRollNumber = (value: string) => setRollDraft({ key: dialogKey, value });
     const [isLoading, setIsLoading] = useState(false);
-
-    useEffect(() => {
-        if (enrollment) {
-            setRollNumber(enrollment.rollNumber || "");
-        }
-    }, [enrollment]);
 
     const handleSave = async () => {
         const studentId = enrollment?.student?.id;
@@ -52,8 +50,8 @@ export function EditRollNumberDialog({
             toast.success(res.data?.message || "Roll number updated successfully");
             onSuccess();
             onOpenChange(false);
-        } catch (err: any) {
-            toast.error(err.response?.data?.message || "Failed to update roll number");
+        } catch (err: unknown) {
+            toast.error(getApiErrorMessage(err, "Failed to update roll number"));
         } finally {
             setIsLoading(false);
         }

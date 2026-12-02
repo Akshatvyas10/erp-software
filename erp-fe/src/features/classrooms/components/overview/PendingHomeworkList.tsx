@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FileText, Clock3, AlertCircle, CheckCircle, ChevronRight, Calendar } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +48,7 @@ export function PendingHomeworkList({
     onSelectHomework,
     onViewAll
 }: PendingHomeworkListProps) {
+    const [nowMs] = useState(() => Date.now());
     return (
         <Card className="rounded-xl sm:rounded-2xl border-border/70 shadow-xs hover:border-primary/20 transition-all flex flex-col justify-between overflow-hidden">
             <CardHeader className="py-3 px-3.5 sm:px-4 border-b border-border/50 bg-muted/20 flex flex-row items-center justify-between">
@@ -101,7 +103,7 @@ export function PendingHomeworkList({
                     homeworks.slice(0, 5).map((hw) => {
                         const sub = hw.submissions?.[0];
                         const isRevision = sub?.status === "NOT_COMPLETED";
-                        const isDueSoon = hw.dueDate && new Date(hw.dueDate).getTime() - Date.now() < 24 * 60 * 60 * 1000 * 2;
+                        const isDueSoon = hw.dueDate && new Date(hw.dueDate).getTime() - nowMs < 24 * 60 * 60 * 1000 * 2;
 
                         return (
                             <div

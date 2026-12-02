@@ -2,6 +2,7 @@ import React from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "./EmptyState";
 import { cn } from "@/lib/utils";
 
@@ -85,26 +86,26 @@ export function DataTable<T>({
         <div className={cn("w-full bg-card rounded-2xl border border-border/60 shadow-xs overflow-hidden flex flex-col", className)}>
             {/* Desktop / Tablet Table View */}
             <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-sm border-collapse">
-                    <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground uppercase text-[11px] font-bold tracking-wider select-none">
-                        <tr>
+                <Table className="w-full text-left text-sm border-collapse">
+                    <TableHeader className="bg-muted/40 border-b border-border/60 text-muted-foreground uppercase text-[11px] font-bold tracking-wider select-none">
+                        <TableRow className="hover:bg-transparent">
                             {columns.map((col, idx) => (
-                                <th
+                                <TableHead
                                     key={idx}
                                     className={cn(
-                                        "py-3.5 px-4 font-semibold text-muted-foreground",
+                                        "py-3.5 px-4 font-semibold text-muted-foreground h-auto",
                                         col.mobileHide && "hidden lg:table-cell",
                                         col.className
                                     )}
                                 >
                                     {col.header}
-                                </th>
+                                </TableHead>
                             ))}
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/40">
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-border/40">
                         {data.map((row) => (
-                            <tr
+                            <TableRow
                                 key={keyExtractor(row)}
                                 onClick={() => onRowClick && onRowClick(row)}
                                 className={cn(
@@ -113,7 +114,7 @@ export function DataTable<T>({
                                 )}
                             >
                                 {columns.map((col, idx) => (
-                                    <td
+                                    <TableCell
                                         key={idx}
                                         className={cn(
                                             "py-3.5 px-4 align-middle",
@@ -126,12 +127,12 @@ export function DataTable<T>({
                                             : col.accessorKey
                                             ? String(row[col.accessorKey] ?? "")
                                             : null}
-                                    </td>
+                                    </TableCell>
                                 ))}
-                            </tr>
+                            </TableRow>
                         ))}
-                    </tbody>
-                </table>
+                    </TableBody>
+                </Table>
             </div>
 
             {/* Mobile Stacked Card View (< 768px) */}

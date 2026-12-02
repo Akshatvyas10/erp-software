@@ -28,6 +28,7 @@ interface CertificatePreviewProps {
         stampUrl?: string;
         authorizedSignatoryName?: string;
         authorizedSignatoryDesignation?: string;
+        updatedAt?: string;
     };
     downloadMode?: DocumentDownloadMode;
     mockStudentData?: Record<string, string>;
@@ -72,7 +73,7 @@ export function CertificatePreview({
 
     const effectiveSchool = schoolInfo || {};
     const effectiveSchoolName = schoolName || effectiveSchool.schoolName || "Springfield International Academy";
-    const cacheBuster = (effectiveSchool as any)?.updatedAt ? new Date((effectiveSchool as any).updatedAt).getTime() : undefined;
+    const cacheBuster = effectiveSchool.updatedAt ? new Date(effectiveSchool.updatedAt).getTime() : undefined;
     const rawLogo = logoUrl || effectiveSchool.logoUrl;
     const effectiveLogo = getImageUrl(rawLogo, cacheBuster);
     const rawWatermark = effectiveSchool.watermarkUrl || rawLogo;

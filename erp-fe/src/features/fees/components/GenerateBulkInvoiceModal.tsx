@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -74,7 +74,17 @@ const FREQUENCY_LABELS: Record<FrequencyOption, string> = {
   ANNUAL: 'Annual / One-Time',
 };
 
-export const GenerateBulkInvoiceModal: React.FC<GenerateBulkInvoiceModalProps> = ({
+export const GenerateBulkInvoiceModal: React.FC<GenerateBulkInvoiceModalProps> = (props) => {
+  if (!props.isOpen) return null;
+  return (
+    <GenerateBulkInvoiceModalContent
+      key={`${props.classrooms[0]?.id ?? ''}-${props.academicYears.find((y) => y.isCurrent)?.id ?? ''}`}
+      {...props}
+    />
+  );
+};
+
+const GenerateBulkInvoiceModalContent: React.FC<GenerateBulkInvoiceModalProps> = ({
   isOpen,
   onClose,
   feeStructures,
@@ -88,18 +98,26 @@ export const GenerateBulkInvoiceModal: React.FC<GenerateBulkInvoiceModalProps> =
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Step 1: Scope Form State
-  const [academicYearId, setAcademicYearId] = useState('');
-  const [classroomId, setClassroomId] = useState('');
+  const [manualAcademicYearId, setManualAcademicYearId] = useState('');
+  const [manualClassroomId, setManualClassroomId] = useState('');
+  const academicYearId = manualAcademicYearId || currentAcademicYear?.id || '';
+  const setAcademicYearId = setManualAcademicYearId;
+  const classroomId = manualClassroomId || classrooms[0]?.id || '';
+  const setClassroomId = setManualClassroomId;
   const [frequency, setFrequency] = useState<FrequencyOption>('MONTHLY');
   const [installmentsCount, setInstallmentsCount] = useState<number>(1);
-  const [customDueDates, setCustomDueDates] = useState<string[]>([]);
-  const [periodLabel, setPeriodLabel] = useState('');
-  const [title, setTitle] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [description, setDescription] = useState('');
+  const [dueDate, setDueDate] = useState<string>(
+    () => new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]
+  );
+  const [description, setDescription] = useState('Standard tuition and curriculum fee invoice.');
 
   // Step 2: Structure State
-  const [feeStructureId, setFeeStructureId] = useState('');
+  const [manualFeeStructureId, setManualFeeStructureId] = useState('');
+  const feeStructureId =
+    manualFeeStructureId ||
+    feeStructures.find((s) => s.status === 'ACTIVE')?.id ||
+    '';
+  const setFeeStructureId = setManualFeeStructureId;
 
   // Step 3: Student Selection & Filtering
   const [previewData, setPreviewData] = useState<BulkClassInvoicePreviewResponse | null>(null);
@@ -128,65 +146,79 @@ export const GenerateBulkInvoiceModal: React.FC<GenerateBulkInvoiceModalProps> =
     return dates;
   };
 
-  // Sync customDueDates whenever installmentsCount or base dueDate or frequency changes
-  useEffect(() => {
-    if (installmentsCount > 1) {
-      setCustomDueDates((prev) => {
-        const computed = computeDefaultDates(installmentsCount, dueDate, frequency);
-        return computed.map((date, idx) => prev[idx] || date);
-      });
-    } else {
-      setCustomDueDates([]);
-    }
-  }, [installmentsCount, dueDate, frequency]);
-  useEffect(() => {
-    if (isOpen) {
-      setStep(1);
-      setAcademicYearId(currentAcademicYear?.id || '');
-      setClassroomId(classrooms[0]?.id || '');
-      setFrequency('MONTHLY');
-      setInstallmentsCount(1);
-      const now = new Date();
-      const currentMonth = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-      setPeriodLabel(currentMonth);
-      setTitle(`Monthly Tuition Fee - ${currentMonth}`);
-      setDueDate(new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
-      setDescription('Standard tuition and curriculum fee invoice.');
-      setPreviewData(null);
-      setGenerationSummary(null);
-    }
-  }, [isOpen, currentAcademicYear, classrooms]);
+  const defaultCustomDueDates = useMemo(
+    () =>
+      installmentsCount > 1
+        ? computeDefaultDates(installmentsCount, dueDate, frequency)
+        : [],
+    [installmentsCount, dueDate, frequency]
+  );
+  const datesKey = `${installmentsCount}__${dueDate}__${frequency}`;
+  const [customDatesDraft, setCustomDatesDraft] = useState<{ key: string; dates: string[] } | null>(null);
+  const customDueDates = useMemo(
+    () =>
+      installmentsCount <= 1
+        ? []
+        : defaultCustomDueDates.map((d, idx) =>
+            customDatesDraft?.key === datesKey ? (customDatesDraft.dates[idx] || d) : d
+          ),
+    [installmentsCount, defaultCustomDueDates, customDatesDraft, datesKey]
+  );
+  const setCustomDueDates = (dates: string[]) =>
+    setCustomDatesDraft({ key: datesKey, dates });
 
-  // Auto-suggest Period Label and Title when frequency or classroom changes
-  useEffect(() => {
+  const suggestedLabels = useMemo(() => {
     const selectedClass = classrooms.find((c) => c.id === classroomId);
     const className = selectedClass ? `${selectedClass.name} (${selectedClass.section})` : 'Class';
     const now = new Date();
 
     if (frequency === 'MONTHLY') {
       const monthYear = now.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-      setPeriodLabel(monthYear);
-      setTitle(`${className} Tuition - ${monthYear}`);
-    } else if (frequency === 'QUARTERLY') {
-      const quarter = `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
-      setPeriodLabel(quarter);
-      setTitle(`${className} Tuition - ${quarter}`);
-    } else {
-      const yearName = currentAcademicYear?.name || `${now.getFullYear()}-${now.getFullYear() + 1}`;
-      setPeriodLabel(`Annual ${yearName}`);
-      setTitle(`${className} Annual Fee (${yearName})`);
+      return {
+        periodLabel: monthYear,
+        title: `${className} Tuition - ${monthYear}`,
+      };
     }
+    if (frequency === 'QUARTERLY') {
+      const quarter = `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
+      return {
+        periodLabel: quarter,
+        title: `${className} Tuition - ${quarter}`,
+      };
+    }
+    const yearName = currentAcademicYear?.name || `${now.getFullYear()}-${now.getFullYear() + 1}`;
+    return {
+      periodLabel: `Annual ${yearName}`,
+      title: `${className} Annual Fee (${yearName})`,
+    };
   }, [frequency, classroomId, classrooms, currentAcademicYear]);
 
-  // Auto-select structure matching the classroom/academic year
-  useEffect(() => {
-    if (feeStructures.length > 0 && !feeStructureId) {
-      const activeStructures = feeStructures.filter((s) => s.status === 'ACTIVE');
-      if (activeStructures.length > 0) {
-        setFeeStructureId(activeStructures[0].id);
-      }
-    }
-  }, [feeStructures, feeStructureId]);
+  const labelKey = `${frequency}__${classroomId}`;
+  const [labelDraft, setLabelDraft] = useState<{
+    key: string;
+    periodLabel?: string;
+    title?: string;
+  } | null>(null);
+  const periodLabel =
+    labelDraft?.key === labelKey && labelDraft.periodLabel !== undefined
+      ? labelDraft.periodLabel
+      : suggestedLabels.periodLabel;
+  const title =
+    labelDraft?.key === labelKey && labelDraft.title !== undefined
+      ? labelDraft.title
+      : suggestedLabels.title;
+  const setPeriodLabel = (val: string) =>
+    setLabelDraft((prev) => ({
+      key: labelKey,
+      periodLabel: val,
+      title: prev?.key === labelKey ? prev.title : undefined,
+    }));
+  const setTitle = (val: string) =>
+    setLabelDraft((prev) => ({
+      key: labelKey,
+      periodLabel: prev?.key === labelKey ? prev.periodLabel : undefined,
+      title: val,
+    }));
 
   const selectedStructure = useMemo(() => {
     return feeStructures.find((s) => s.id === feeStructureId);

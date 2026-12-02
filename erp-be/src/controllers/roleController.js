@@ -28,13 +28,12 @@ const withUsers = {
 
 // ─── GET /api/roles ───────────────────────────────────────────────────────────
 /**
- * Returns all roles with their permissions AND the list of assigned users
- * (id, userId, firstName, lastName, email, isActive).
+ * Returns all roles with their permissions (user counts/memberships fetched via /:id/users).
  */
 const listRoles = async (req, res, next) => {
     try {
         const roles = await Role.findAll({
-            include: [withPermissions, withUsers],
+            include: [withPermissions],
             order: [['name', 'ASC']],
         });
         return success(res, { roles });
@@ -189,20 +188,27 @@ const updateRole = async (req, res, next) => {
             
             await role.setPermissions(perms);
 
-            // Bust permission cache for all users who carry this role
+            // Bust permission cache & record bulk audit logs for all users carrying this role
             const affected = await User.findAll({
                 include: [{ model: Role, as: 'Roles', where: { id: role.id }, through: { attributes: [] }, required: true }],
                 attributes: ['id'],
+                raw: true,
             });
-            for (const u of affected) {
-                await PermissionAuditLog.create({
-                    targetUserId: u.id,
-                    changedBy: req.user.id,
-                    action: 'role_permissions_updated',
-                    oldPermissions: oldPerms.map(p => p.name),
-                    newPermissions: perms.map(p => p.name)
-                });
-                permissionEmitter.emit('role:changed', { userId: u.id });
+            if (affected.length > 0) {
+                const oldPermNames = oldPerms.map((p) => p.name);
+                const newPermNames = perms.map((p) => p.name);
+                await PermissionAuditLog.bulkCreate(
+                    affected.map((u) => ({
+                        targetUserId: u.id,
+                        changedBy: req.user.id,
+                        action: 'role_permissions_updated',
+                        oldPermissions: oldPermNames,
+                        newPermissions: newPermNames,
+                    }))
+                );
+                for (const u of affected) {
+                    permissionEmitter.emit('role:changed', { userId: u.id });
+                }
             }
         }
 

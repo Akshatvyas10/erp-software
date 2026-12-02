@@ -10,6 +10,7 @@ import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -244,12 +245,10 @@ export function SingleStudentPromotionDialog({
                             <Label className="text-xs font-bold text-foreground cursor-pointer" htmlFor="override-check">
                                 Manual Discretion Override
                             </Label>
-                            <input
+                            <Checkbox
                                 id="override-check"
-                                type="checkbox"
                                 checked={isManualOverride}
-                                onChange={(e) => setIsManualOverride(e.target.checked)}
-                                className="rounded text-primary focus:ring-primary w-4 h-4"
+                                onCheckedChange={(checked) => setIsManualOverride(checked === true)}
                             />
                         </div>
                         {isManualOverride && (

@@ -240,6 +240,23 @@ export const defaultersQuerySchema = z.object({
     offset: z.coerce.number().int().min(0).default(0),
 });
 
+export const onlineCreateOrderSchema = z.object({
+    invoiceId: z.string().uuid('Valid invoiceId is required'),
+    studentId: z.string().uuid('Valid studentId is required'),
+    amount: z.coerce.number().positive('Amount must be positive').max(10000000),
+    customerNotes: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const onlineVerifyPaymentSchema = z.object({
+    orderId: z.string().trim().min(1, 'orderId is required').max(120),
+    paymentId: z.string().trim().min(1, 'paymentId is required').max(120),
+    signature: z.string().trim().min(1, 'signature is required').max(256),
+    invoiceId: z.string().uuid('Valid invoiceId is required'),
+    studentId: z.string().uuid('Valid studentId is required'),
+    amount: z.coerce.number().positive('Amount must be positive').max(10000000),
+});
+
+
 
 
 

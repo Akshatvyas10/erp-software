@@ -124,7 +124,7 @@ export const InvoicesTable: React.FC<InvoicesTableProps> = ({
             <Button
               size="sm"
               variant="ghost"
-              className="h-8 w-8 p-0 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
+              className="h-8 w-8 p-0 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
               onClick={() => {
                 if (onViewInvoiceDetails) onViewInvoiceDetails(inv);
                 else onViewLedger(inv.studentId);

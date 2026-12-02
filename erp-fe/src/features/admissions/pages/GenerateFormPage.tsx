@@ -15,6 +15,7 @@ import { CopyLinkButton } from '../components/CopyLinkButton';
 import { useGenerateForm } from '../api/admissionApi';
 import type { CustomFieldDefinition } from '../../../types/erp';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 
 export function GenerateFormPage() {
     const [classroomId, setClassroomId] = useState('');
@@ -67,8 +68,8 @@ export function GenerateFormPage() {
                 setGeneratedLink(publicUrl);
                 toast.success('Form generated successfully!');
             },
-            onError: (error: any) => {
-                toast.error(error.response?.data?.message || 'Failed to generate form');
+            onError: (error: unknown) => {
+                toast.error(getApiErrorMessage(error, 'Failed to generate form'));
             }
         });
     };
@@ -105,7 +106,7 @@ export function GenerateFormPage() {
                                     <SelectValue placeholder={isLoadingClassrooms ? "Loading classrooms..." : "Select a classroom"} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {classrooms.map((c: any) => (
+                                    {(classrooms as Array<{ id: string; name: string; section: string; academicYear: string }>).map((c) => (
                                         <SelectItem key={c.id} value={c.id}>
                                             {c.name} {c.section} ({c.academicYear})
                                         </SelectItem>

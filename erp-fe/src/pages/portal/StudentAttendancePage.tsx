@@ -4,8 +4,23 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, XCircle, Clock } from "lucide-react";
 
+interface StudentAttendanceRecord {
+    id: string;
+    date: string;
+    status: string;
+    remarks?: string | null;
+}
+
 export default function StudentAttendancePage() {
-    const { data } = useQuery({
+    const { data } = useQuery<{
+        records?: StudentAttendanceRecord[];
+        stats?: {
+            attendancePercentage?: number;
+            totalDays?: number;
+            presentDays?: number;
+            absentDays?: number;
+        };
+    }>({
         queryKey: ["portal", "student", "attendance"],
         queryFn: async () => {
             const res = await api.get("/portal/student/attendance");
@@ -68,7 +83,7 @@ export default function StudentAttendancePage() {
                 </CardHeader>
                 <CardContent className="p-0">
                     <div className="divide-y divide-border/60">
-                        {records.map((rec: any) => {
+                        {records.map((rec) => {
                             const isPresent = ["PRESENT", "present"].includes(rec.status);
                             const isLate = ["LATE", "late"].includes(rec.status);
                             return (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Table,
   TableBody,
@@ -131,8 +131,16 @@ export const FeeStructuresTab: React.FC<FeeStructuresTabProps> = ({
 
   // Section 1: Basic Info
   const [name, setName] = useState('');
-  const [academicYearId, setAcademicYearId] = useState('');
-  const [academicClassId, setAcademicClassId] = useState('');
+  const [manualAcademicYearId, setManualAcademicYearId] = useState('');
+  const [manualAcademicClassId, setManualAcademicClassId] = useState('');
+  const academicYearId =
+    manualAcademicYearId ||
+    academicYears.find((y) => y.isCurrent)?.id ||
+    academicYears[0]?.id ||
+    '';
+  const setAcademicYearId = setManualAcademicYearId;
+  const academicClassId = manualAcademicClassId || academicClasses[0]?.id || '';
+  const setAcademicClassId = setManualAcademicClassId;
   const [selectedFrequencies, setSelectedFrequencies] = useState<FrequencyKey[]>([
     'MONTHLY',
     'QUARTERLY',
@@ -140,44 +148,38 @@ export const FeeStructuresTab: React.FC<FeeStructuresTabProps> = ({
   ]);
 
   // Section 2: Fee Heads Matrix
-  const [matrixRows, setMatrixRows] = useState<MatrixRowState[]>([]);
+  const defaultMatrixRows = useMemo<MatrixRowState[]>(
+    () =>
+      feeHeads.map((h) => ({
+        feeHeadId: h.id,
+        name: h.name,
+        code: h.code || 'HEAD',
+        isEnabled: true,
+        amounts: {
+          MONTHLY: 0,
+          QUARTERLY: 0,
+          ANNUAL: 0,
+          TERM: 0,
+        },
+      })),
+    [feeHeads]
+  );
+  const [matrixRowsState, setMatrixRowsState] = useState<MatrixRowState[] | null>(null);
+  const matrixRows = matrixRowsState ?? defaultMatrixRows;
+  const setMatrixRows = (
+    updater: MatrixRowState[] | ((prev: MatrixRowState[]) => MatrixRowState[])
+  ) => {
+    setMatrixRowsState((prev) => {
+      const current = prev ?? defaultMatrixRows;
+      return typeof updater === 'function' ? updater(current) : updater;
+    });
+  };
   const [quickFillValues, setQuickFillValues] = useState<Record<string, string>>({});
 
   // Section 3: Quota Discounts
   const [discounts, setDiscounts] = useState<
     Array<Omit<FeeStructureDiscount, 'id' | 'feeStructureId'>>
   >([]);
-
-  // Auto-init state when dialog opens or dependencies load
-  useEffect(() => {
-    if (academicYears.length > 0 && !academicYearId) {
-      const currentYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
-      setAcademicYearId(currentYear.id);
-    }
-    if (academicClasses.length > 0 && !academicClassId) {
-      setAcademicClassId(academicClasses[0].id);
-    }
-  }, [academicYears, academicClasses, academicYearId, academicClassId]);
-
-  useEffect(() => {
-    if (feeHeads.length > 0 && isCreateOpen && !editingStructureId) {
-      setMatrixRows(
-        feeHeads.map((h) => ({
-          feeHeadId: h.id,
-          name: h.name,
-          code: h.code || 'HEAD',
-          isEnabled: true,
-          amounts: {
-            MONTHLY: 0,
-            QUARTERLY: 0,
-            ANNUAL: 0,
-            TERM: 0,
-          },
-        }))
-      );
-      setQuickFillValues({});
-    }
-  }, [feeHeads, isCreateOpen, editingStructureId]);
 
   // Open Edit Mode for an existing structure
   const handleEditStructure = (structure: FeeStructure) => {
@@ -367,18 +369,18 @@ export const FeeStructuresTab: React.FC<FeeStructuresTabProps> = ({
     return totals;
   }, [matrixRows, selectedFrequencies]);
 
-  const getApplicableMaxAmount = (rule: (typeof discounts)[number]) => {
-    const activeFreq = selectedFrequencies[0] || 'ANNUAL';
-    if (rule.scope === 'SPECIFIC_HEADS' && rule.applicableFeeHeadIds?.length) {
-      return matrixRows
-        .filter((r) => r.isEnabled && rule.applicableFeeHeadIds?.includes(r.feeHeadId))
-        .reduce((sum, r) => sum + (r.amounts[activeFreq] || 0), 0);
-    }
-    return frequencyTotals[activeFreq] || 0;
-  };
-
   // Validate discount rules
   const discountErrors = useMemo(() => {
+    const activeFreq = selectedFrequencies[0] || 'ANNUAL';
+    const getMaxAmount = (rule: (typeof discounts)[number]) => {
+      if (rule.scope === 'SPECIFIC_HEADS' && rule.applicableFeeHeadIds?.length) {
+        return matrixRows
+          .filter((r) => r.isEnabled && rule.applicableFeeHeadIds?.includes(r.feeHeadId))
+          .reduce((sum, r) => sum + (r.amounts[activeFreq] || 0), 0);
+      }
+      return frequencyTotals[activeFreq] || 0;
+    };
+
     const errors: Record<number, string | null> = {};
     discounts.forEach((rule, idx) => {
       if (rule.discountType === 'PERCENTAGE') {
@@ -388,7 +390,7 @@ export const FeeStructuresTab: React.FC<FeeStructuresTabProps> = ({
           errors[idx] = 'Percent discount cannot be negative';
         }
       } else if (rule.discountType === 'FIXED_AMOUNT') {
-        const maxFee = getApplicableMaxAmount(rule);
+        const maxFee = getMaxAmount(rule);
         if (maxFee > 0 && rule.discountValue >= maxFee) {
           errors[idx] = `Fixed discount (₹${rule.discountValue.toLocaleString(
             'en-IN'
@@ -767,7 +769,7 @@ export const FeeStructuresTab: React.FC<FeeStructuresTabProps> = ({
                                 onClick={() => setDeactivateTarget(s)}
                                 title={s.status === 'ACTIVE' ? 'Deactivate Template' : 'Activate Template'}
                               >
-                                <Power className={`w-3.5 h-3.5 ${s.status === 'ACTIVE' ? 'text-emerald-600' : 'text-slate-400'}`} />
+                                <Power className={`w-3.5 h-3.5 ${s.status === 'ACTIVE' ? 'text-emerald-600' : 'text-muted-foreground'}`} />
                               </Button>
                             </>
                           )}

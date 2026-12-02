@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { usePermissions } from "@/store/hooks";
 import PermissionGate from "@/components/auth/PermissionGate";
 import AccessDenied from "@/components/auth/AccessDenied";
@@ -79,8 +80,8 @@ export default function TeacherDetailPage() {
             qc.invalidateQueries({ queryKey: ["teachers"] });
             setEditOpen(false);
         },
-        onError: (err: any) => {
-            toast.error(err?.response?.data?.message ?? "Failed to update teacher");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update teacher"));
         }
     });
 

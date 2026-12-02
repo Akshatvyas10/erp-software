@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Loader2, UserCheck, Calendar as CalendarIcon, AlertCircle, CheckCircle2, AlertTriangle } from "lucide-react";
@@ -49,7 +49,7 @@ interface TeacherCandidate {
     matchBadges?: string[];
     proxiesThisWeek?: number;
     isTopSuggestion?: boolean;
-    conflicts: Array<{ type: string; message: string; details?: any }>;
+    conflicts: Array<{ type: string; message: string; details?: Record<string, unknown> }>;
     primaryConflict: { type: string; message: string } | null;
 }
 
@@ -95,20 +95,33 @@ export function AssignSubstituteTeacherDialog({
     initialDate,
     onSuccess,
 }: AssignSubstituteTeacherDialogProps) {
-    const [substituteTeacherId, setSubstituteTeacherId] = useState("");
-    const [selectedDate, setSelectedDate] = useState<Date>(() => parseOrComputeDate(initialDate, slot?.dayOfWeek));
+    const dialogKey = `${open}-${slot?.id ?? ""}-${slot?.dayOfWeek ?? ""}-${initialDate ?? ""}`;
+    const [formState, setFormState] = useState<{
+        key: string;
+        substituteTeacherId: string;
+        selectedDate: Date;
+        conflictError: string | null;
+    } | null>(null);
+    const activeState =
+        formState?.key === dialogKey
+            ? formState
+            : {
+                  key: dialogKey,
+                  substituteTeacherId: "",
+                  selectedDate: parseOrComputeDate(initialDate, slot?.dayOfWeek),
+                  conflictError: null,
+              };
+    const substituteTeacherId = activeState.substituteTeacherId;
+    const selectedDate = activeState.selectedDate;
+    const conflictError = activeState.conflictError;
+    const setSubstituteTeacherId = (val: string) =>
+        setFormState({ ...activeState, substituteTeacherId: val });
+    const setSelectedDate = (val: Date) =>
+        setFormState({ ...activeState, selectedDate: val });
+    const setConflictError = (val: string | null) =>
+        setFormState({ ...activeState, conflictError: val });
     const [reason, setReason] = useState("");
     const [isLoading, setIsLoading] = useState(false);
-    const [conflictError, setConflictError] = useState<string | null>(null);
-
-    // Whenever dialog opens or slot/initialDate changes, initialize selectedDate cleanly
-    useEffect(() => {
-        if (open) {
-            setSelectedDate(parseOrComputeDate(initialDate, slot?.dayOfWeek));
-            setConflictError(null);
-            setSubstituteTeacherId("");
-        }
-    }, [open, slot?.dayOfWeek, initialDate]);
 
     const formattedDate = format(selectedDate, "yyyy-MM-dd");
 
@@ -169,9 +182,10 @@ export function AssignSubstituteTeacherDialog({
             setSubstituteTeacherId("");
             setReason("");
             setConflictError(null);
-        } catch (err: any) {
-            const status = err?.response?.status;
-            const message = err?.response?.data?.message || "Failed to assign substitute teacher";
+        } catch (err: unknown) {
+            const axiosErr = err as { response?: { status?: number; data?: { message?: string } } };
+            const status = axiosErr?.response?.status;
+            const message = axiosErr?.response?.data?.message || "Failed to assign substitute teacher";
             const isConflict = status === 409 || message.toLowerCase().includes("conflict") || message.toLowerCase().includes("already") || message.toLowerCase().includes("clash") || message.toLowerCase().includes("cannot assign");
 
             if (isConflict) {

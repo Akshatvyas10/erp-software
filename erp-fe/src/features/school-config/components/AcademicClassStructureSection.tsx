@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -83,7 +84,7 @@ export function AcademicClassStructureSection() {
             const predefined = predefinedClasses.find(p => p.code === code);
             if (!predefined) throw new Error("Invalid predefined class selected");
 
-            const payload: Record<string, any> = {
+            const payload: Record<string, string | number> = {
                 name: predefined.name,
                 code: predefined.code,
                 orderIndex: predefined.sequenceOrder,
@@ -105,8 +106,8 @@ export function AcademicClassStructureSection() {
             setSelectedClassCode("");
             setSelectedDeptId("__NONE__");
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || "Failed to add class");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to add class"));
         }
     });
 
@@ -118,8 +119,8 @@ export function AcademicClassStructureSection() {
             queryClient.invalidateQueries({ queryKey: ["classes"] });
             queryClient.invalidateQueries({ queryKey: ["classSetupStatus"] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || err.message || "Failed to delete class");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete class"));
         }
     });
 

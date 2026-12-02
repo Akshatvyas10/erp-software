@@ -87,7 +87,10 @@ const AdmissionApplication = sequelize.define(
         }
     },
     {
-        tableName: 'admission_applications'
+        tableName: 'admission_applications',
+        indexes: [
+            { fields: ['status'] },
+        ],
     }
 );
 

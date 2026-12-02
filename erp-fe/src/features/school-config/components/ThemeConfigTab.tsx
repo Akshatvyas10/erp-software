@@ -1,8 +1,9 @@
 import React from 'react';
-import { useRoyalTheme } from '@/context/ThemeProvider';
+import { useRoyalTheme } from '@/context/themeContext';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateActiveTheme } from '../api/schoolConfigApi';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/errorUtils';
 import { ThemeCard } from './ThemeCard';
 import { Palette, Sparkles, Loader2 } from 'lucide-react';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,8 +20,8 @@ export const ThemeConfigTab: React.FC = () => {
             toast.success(`Theme updated to ${data.activeTheme.replace('-', ' ')} and saved system-wide!`);
             queryClient.invalidateQueries({ queryKey: ['schoolConfig'] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || 'Failed to persist theme in database');
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, 'Failed to persist theme in database'));
         },
     });
 

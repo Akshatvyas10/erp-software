@@ -4,11 +4,13 @@ import path from 'path';
 import fs from 'fs';
 import { Op, literal, fn, col } from 'sequelize';
 import db from '../models/index.js';
-const { Student, User, Role, Classroom, ClassroomStudent, StudentAcademicHistory, PromotionLog } = db;
+const { Student, User, Role, Classroom, ClassroomStudent, Teacher, StudentAcademicHistory, PromotionLog, StudentProfileCorrectionRequest } = db;
 import { success, error } from '../utils/apiResponse.js';
 import permissionEmitter from '../events/permissionEmitter.js';
 import { buildPhotoUrl } from '../middlewares/uploadMiddleware.js';
 import logger from '../utils/logger.js';
+import { getAccessibleStudentIdsForUser } from '../utils/studentOwnership.js';
+import { assertStudentRecordAccess, getTeacherAssignedClassroomIds } from '../utils/tenantScope.js';
 import {
     sendStudentEnrollmentWelcomeEmail,
     sendParentEnrollmentWelcomeEmail,
@@ -36,7 +38,7 @@ const studentFullInclude = {
             as: 'account',
             attributes: [
                 'id', 'userId', 'email', 'firstName', 'lastName',
-                'isActive', 'lastLoginAt',
+                'isActive', 'lastLoginAt', 'phone', 'gender', 'dob',
             ],
         },
         {
@@ -47,9 +49,29 @@ const studentFullInclude = {
                 {
                     model: Classroom,
                     as: 'classroom',
-                    attributes: ['id', 'name', 'section', 'academicYear', 'status'],
+                    attributes: ['id', 'name', 'section', 'academicYear', 'status', 'roomNumber', 'buildingBlock'],
+                    include: [
+                        {
+                            model: Teacher,
+                            as: 'classTeacher',
+                            include: [
+                                {
+                                    model: User,
+                                    as: 'account',
+                                    attributes: ['firstName', 'lastName', 'email', 'phone'],
+                                },
+                            ],
+                        },
+                    ],
                 },
             ],
+        },
+        {
+            model: StudentProfileCorrectionRequest,
+            as: 'correctionRequests',
+            required: false,
+            limit: 5,
+            order: [['createdAt', 'DESC']],
         },
     ],
 };
@@ -107,7 +129,10 @@ const generateUniqueAdmissionNumber = async (t) => {
 
     const highestSeq = parseInt(maxRes[0]?.max_seq, 10) || 100;
     const nextSeq = highestSeq + 1;
-    await db.sequelize.query(`SELECT setval('student_adm_seq', ${nextSeq}, true)`, { transaction: t });
+    await db.sequelize.query("SELECT setval('student_adm_seq', :nextSeq, true)", {
+        replacements: { nextSeq },
+        transaction: t,
+    });
 
     const finalCandidate = `ADM-${year}-${String(nextSeq).padStart(4, '0')}`;
     logger.info(`[Student Admission] Resynced student_adm_seq to ${nextSeq}. Generated: ${finalCandidate}`);
@@ -142,13 +167,46 @@ const listStudents = async (req, res, next) => {
             ];
         }
 
+        // Scope guard for listStudents: restrict non-admin roles to authorized students
+        const roleNames = (req.userRoles || []).map((r) => String(r).toLowerCase());
+        const isPrivileged = roleNames.some((r) =>
+            ['super_admin', 'admin', 'principal', 'accountant'].includes(r)
+        );
+
+        let scopedIds = null;
+        if (!isPrivileged) {
+            if (roleNames.includes('teacher') && req.user?.teacherId) {
+                const teacherRoomIds = await getTeacherAssignedClassroomIds(req.user.teacherId);
+                if (teacherRoomIds.length === 0) {
+                    return success(res, { students: [], pagination: { total: 0, page, limit, pages: 0 } });
+                }
+                const roomEnrollments = await ClassroomStudent.findAll({
+                    where: { classroomId: { [Op.in]: teacherRoomIds } },
+                    attributes: ['studentId'],
+                    raw: true,
+                });
+                scopedIds = [...new Set(roomEnrollments.map((e) => e.studentId))];
+            } else {
+                scopedIds = await getAccessibleStudentIdsForUser(req.user, req.userRoles);
+            }
+
+            if (Array.isArray(scopedIds) && scopedIds.length === 0) {
+                return success(res, { students: [], pagination: { total: 0, page, limit, pages: 0 } });
+            }
+        }
+
         // Classroom pre-filter
         if (classroomId) {
             const enrollments = await ClassroomStudent.findAll({
                 where: { classroomId },
                 attributes: ['studentId'],
+                raw: true,
             });
-            const ids = enrollments.map(e => e.studentId);
+            let ids = enrollments.map((e) => e.studentId);
+            if (Array.isArray(scopedIds)) {
+                const allowedSet = new Set(scopedIds);
+                ids = ids.filter((sid) => allowedSet.has(sid));
+            }
             if (ids.length === 0) {
                 return success(res, {
                     students: [],
@@ -156,6 +214,8 @@ const listStudents = async (req, res, next) => {
                 });
             }
             studentWhere.id = { [Op.in]: ids };
+        } else if (Array.isArray(scopedIds)) {
+            studentWhere.id = { [Op.in]: scopedIds };
         }
 
         const { count, rows } = await Student.findAndCountAll({
@@ -200,6 +260,7 @@ const listStudents = async (req, res, next) => {
 // =============================================================================
 const getStudent = async (req, res, next) => {
     try {
+        await assertStudentRecordAccess(req, req.params.id);
         const student = await Student.findByPk(req.params.id, studentFullInclude);
         if (!student) return error(res, 'Student not found', 404);
         return success(res, { student });
@@ -514,6 +575,7 @@ const deleteStudent = async (req, res, next) => {
 const getStudentExamResults = async (req, res, next) => {
     try {
         const studentId = req.params.id;
+        await assertStudentRecordAccess(req, studentId);
         const student = await db.Student.findByPk(studentId);
         if (!student) return error(res, 'Student not found', 404);
 
@@ -544,6 +606,7 @@ const getStudentExamResults = async (req, res, next) => {
 const getStudentAttendance = async (req, res, next) => {
     try {
         const { id: studentId } = req.params;
+        await assertStudentRecordAccess(req, studentId);
         const student = await db.Student.findByPk(studentId);
         if (!student) return error(res, 'Student not found', 404);
 
@@ -611,6 +674,7 @@ const getStudentAttendance = async (req, res, next) => {
 const getStudentAcademicHistory = async (req, res, next) => {
     try {
         const studentId = req.params.id;
+        await assertStudentRecordAccess(req, studentId);
         const student = await Student.findByPk(studentId, {
             attributes: ['id', 'studentId', 'admissionNumber', 'grade', 'section', 'status'],
             ...studentWithAccount

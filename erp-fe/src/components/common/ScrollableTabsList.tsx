@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useImperativeHandle } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -21,22 +21,22 @@ interface ScrollableTabsListProps extends React.HTMLAttributes<HTMLDivElement> {
 export const ScrollableTabsList = React.forwardRef<HTMLDivElement, ScrollableTabsListProps>(
   ({ children, className, showScrollButtons = true, ...props }, ref) => {
     const internalRef = useRef<HTMLDivElement>(null);
-    const scrollContainerRef = (ref as React.RefObject<HTMLDivElement>) || internalRef;
+    useImperativeHandle(ref, () => internalRef.current as HTMLDivElement);
 
     const [canScrollLeft, setCanScrollLeft] = useState(false);
     const [canScrollRight, setCanScrollRight] = useState(false);
 
-    const checkScroll = () => {
-      const el = scrollContainerRef.current;
+    const checkScroll = useCallback(() => {
+      const el = internalRef.current;
       if (!el) return;
       const { scrollLeft, scrollWidth, clientWidth } = el;
       setCanScrollLeft(scrollLeft > 2);
       setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 2);
-    };
+    }, []);
 
     useEffect(() => {
       checkScroll();
-      const el = scrollContainerRef.current;
+      const el = internalRef.current;
       if (!el) return;
 
       const handleWheel = (e: WheelEvent) => {
@@ -57,10 +57,10 @@ export const ScrollableTabsList = React.forwardRef<HTMLDivElement, ScrollableTab
         el.removeEventListener('wheel', handleWheel);
         window.removeEventListener('resize', checkScroll);
       };
-    }, []);
+    }, [checkScroll]);
 
     const scroll = (direction: 'left' | 'right') => {
-      const el = scrollContainerRef.current;
+      const el = internalRef.current;
       if (!el) return;
       const offset = direction === 'left' ? -220 : 220;
       el.scrollBy({ left: offset, behavior: 'smooth' });
@@ -87,7 +87,7 @@ export const ScrollableTabsList = React.forwardRef<HTMLDivElement, ScrollableTab
 
         {/* Scrollable Container */}
         <div
-          ref={scrollContainerRef}
+          ref={internalRef}
           data-slot="scrollable-tabs-viewport"
           className={cn(
             'flex items-center gap-1 sm:gap-1.5 overflow-x-auto scroll-smooth scrollbar-none py-1 px-1',

@@ -17,10 +17,15 @@ const {
     Exam,
     ExamResult,
     AcademicYear,
+    AcademicClass,
     ClassroomRemark,
 } = db;
 import { Op } from 'sequelize';
 import { success, error } from '../utils/apiResponse.js';
+import * as idCardService from '../services/idCard.service.js';
+import * as correctionService from '../services/studentProfileCorrection.service.js';
+import { generateStudentIdCardPdfStream } from '../utils/idCardPdf.js';
+import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
 
 /**
  * Helper to resolve the student record for the authenticated user (student or parent).
@@ -77,6 +82,11 @@ export const getMyPortalProfile = async (req, res, next) => {
                             model: Teacher,
                             as: 'classTeacher',
                             include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName', 'email'] }]
+                        },
+                        {
+                            model: AcademicClass,
+                            as: 'academicClass',
+                            attributes: ['id', 'name', 'code', 'orderIndex']
                         }
                     ]
                 }
@@ -84,10 +94,13 @@ export const getMyPortalProfile = async (req, res, next) => {
             order: [['createdAt', 'DESC']]
         });
 
+        const activeYear = await AcademicYear.findOne({ where: { isCurrent: true } });
+
         return success(res, {
             student,
             enrollment,
             classroom: enrollment?.classroom || null,
+            activeAcademicYear: activeYear || null,
         });
     } catch (err) { next(err); }
 };
@@ -417,6 +430,116 @@ export const getMyExamResults = async (req, res, next) => {
  * - Leave application status decisions
  * - Exam results published
  */
+/**
+ * GET /api/portal/student/id-card
+ * Fetch student's official digital ID card payload
+ */
+export const getMyIdCard = async (req, res, next) => {
+    try {
+        const result = await idCardService.getMyStudentIdCard(req.user);
+        return success(res, result, 'Student ID card retrieved successfully');
+    } catch (err) {
+        if (err.statusCode === 404) {
+            return error(res, err.message, 404);
+        }
+        next(err);
+    }
+};
+
+/**
+ * GET /api/portal/student/id-card/pdf
+ * Stream high-resolution Student ID Card PDF
+ */
+export const downloadMyIdCardPdf = async (req, res, next) => {
+    try {
+        const result = await idCardService.getMyStudentIdCard(req.user);
+        if (!result.card) {
+            return error(res, 'Student ID card data not found', 404);
+        }
+
+        const pdfStream = generateStudentIdCardPdfStream({
+            card: result.card,
+            schoolInfo: result.school
+        });
+
+        streamPdfResponse(res, pdfStream, `Student_ID_Card_${result.card.admissionNumber || 'Card'}.pdf`, next);
+    } catch (err) {
+        if (err.statusCode === 404) {
+            return error(res, err.message, 404);
+        }
+        next(err);
+    }
+};
+
+/**
+ * GET /api/portal/student/profile-corrections/config
+ * Get correction permissions, allowed editable fields, and locked fields.
+ */
+export const getMyCorrectionConfig = async (req, res, next) => {
+    try {
+        const student = await resolveStudentForUser(req);
+        if (!student) {
+            return error(res, 'Student profile not found', 404);
+        }
+        const config = await correctionService.getCorrectionConfig(req.user, req.userRoles);
+        return success(res, config, 'Correction configuration retrieved');
+    } catch (err) {
+        next(err);
+    }
+};
+
+/**
+ * GET /api/portal/student/profile-corrections
+ * Fetch full change history timeline of all correction requests submitted by this student.
+ */
+export const getMyCorrectionHistory = async (req, res, next) => {
+    try {
+        const student = await resolveStudentForUser(req);
+        if (!student) {
+            return error(res, 'Student profile not found', 404);
+        }
+        const history = await correctionService.getStudentCorrectionHistory(student.id);
+        return success(res, history, 'Profile correction history retrieved');
+    } catch (err) {
+        next(err);
+    }
+};
+
+/**
+ * POST /api/portal/student/profile-corrections
+ * Submit a request to correct or sync student ID card data fields.
+ */
+export const submitMyCorrectionRequest = async (req, res, next) => {
+    try {
+        const student = await resolveStudentForUser(req);
+        if (!student) {
+            return error(res, 'Student profile not found', 404);
+        }
+
+        const canEdit = await correctionService.checkProfileCorrectionPermission(req.user, req.userRoles);
+        if (!canEdit) {
+            return error(res, 'You do not have permission to submit profile correction requests. Please contact school administration.', 403);
+        }
+
+        const { changes, reason, supportingDocumentUrl, academicYearId } = req.body;
+        const result = await correctionService.createCorrectionRequest({
+            studentId: student.id,
+            userId: req.user.id,
+            academicYearId,
+            changes,
+            reason,
+            supportingDocumentUrl,
+        });
+
+        return success(res, result, 'Correction request submitted successfully for administrative review', 201);
+    } catch (err) {
+        if (err.statusCode) {
+            return error(res, err.message, err.statusCode);
+        }
+        next(err);
+    }
+};
+
 export const getMyUpdatesFeed = async (req, res, next) => {
     try {
         const student = await resolveStudentForUser(req);

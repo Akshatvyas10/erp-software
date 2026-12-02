@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,13 +42,16 @@ export default function HomeworkFormDialog({ open, onOpenChange, homeworkId, def
     const isEdit = !!homeworkId;
     const qc = useQueryClient();
     const [isDueDateOpen, setIsDueDateOpen] = React.useState(false);
+    const [defaultTomorrowStr] = React.useState(
+        () => new Date(Date.now() + 86400000).toISOString().split('T')[0]
+    );
 
     const form = useForm<HomeworkFormValues>({
         resolver: zodResolver(homeworkSchema),
         defaultValues: {
             title: "",
             description: "",
-            dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0], // Tomorrow
+            dueDate: defaultTomorrowStr,
             subjectId: defaultSubjectId || "",
             classId: defaultClassId || "",
             status: "DRAFT"
@@ -140,9 +143,11 @@ export default function HomeworkFormDialog({ open, onOpenChange, homeworkId, def
         mutation.mutate(values);
     };
 
+    const watchedStatus = useWatch({ control: form.control, name: "status" });
+
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="w-[95vw] max-w-[600px] max-h-[90vh] overflow-y-auto sm:max-w-[600px] p-4 sm:p-6 border border-border/80 shadow-2xl rounded-2xl bg-background dark:bg-zinc-950 custom-scrollbar">
+            <DialogContent className="w-[95vw] max-w-[600px] max-h-[90vh] overflow-y-auto sm:max-w-[600px] p-4 sm:p-6 border border-border/80 shadow-2xl rounded-2xl bg-card custom-scrollbar">
                 <DialogHeader>
                     <DialogTitle className="text-xl md:text-2xl font-extrabold tracking-tight text-primary">
                         {isEdit ? "Edit Homework" : "Assign New Homework"}
@@ -232,7 +237,7 @@ export default function HomeworkFormDialog({ open, onOpenChange, homeworkId, def
                                                                 type="button"
                                                                 variant={"outline"}
                                                                 className={cn(
-                                                                    "w-full h-10 rounded-lg bg-zinc-100 dark:bg-zinc-900/50 border-none justify-start text-left font-normal focus-visible:ring-1 focus-visible:ring-purple-500/50",
+                                                                    "w-full h-10 rounded-lg bg-muted/50 border border-border/60 justify-start text-left font-normal focus-visible:ring-1 focus-visible:ring-ring",
                                                                     !field.value && "text-muted-foreground"
                                                                 )}
                                                             >
@@ -319,7 +324,7 @@ export default function HomeworkFormDialog({ open, onOpenChange, homeworkId, def
                                 >
                                     {mutation.isPending ? (
                                         <Loader2 className="h-4 w-4 animate-spin" />
-                                    ) : form.watch("status") === "PUBLISHED" ? (
+                                    ) : watchedStatus === "PUBLISHED" ? (
                                         <><Send className="h-4 w-4" /> Publish</>
                                     ) : (
                                         <><Save className="h-4 w-4" /> Save as Draft</>

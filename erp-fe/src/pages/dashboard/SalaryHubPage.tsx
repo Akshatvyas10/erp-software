@@ -26,15 +26,36 @@ import {
     Printer,
 } from "lucide-react";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/lib/errorUtils";
+
+interface SalarySlipItem {
+    id: string;
+    month?: number | string;
+    year?: number | string;
+    baseSalary?: number | string;
+    totalAllowances?: number | string;
+    totalDeductions?: number | string;
+    netSalary?: number | string;
+    paymentStatus?: string;
+    teacher?: {
+        employeeNumber?: string;
+        department?: string;
+        designation?: string;
+        account?: {
+            firstName?: string;
+            lastName?: string;
+        };
+    };
+}
 
 export default function SalaryHubPage() {
     const qc = useQueryClient();
     const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
     const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
     const [statusFilter, setStatusFilter] = useState("all");
-    const [activeSlip, setActiveSlip] = useState<any | null>(null);
+    const [activeSlip, setActiveSlip] = useState<SalarySlipItem | null>(null);
 
-    const { data: slipsData } = useQuery({
+    const { data: slipsData } = useQuery<{ salarySlips?: SalarySlipItem[]; slips?: SalarySlipItem[] }>({
         queryKey: ["salary", "slips", selectedMonth, selectedYear, statusFilter],
         queryFn: async () => {
             const params = new URLSearchParams({
@@ -58,16 +79,16 @@ export default function SalaryHubPage() {
                 setActiveSlip(null);
             }
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to update status");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update status"));
         },
     });
 
-    const slips = slipsData?.salarySlips || slipsData?.slips || [];
+    const slips: SalarySlipItem[] = slipsData?.salarySlips || slipsData?.slips || [];
 
-    const totalDisbursed = slips.reduce((sum: number, s: any) => sum + Number(s.netSalary || 0), 0);
-    const paidCount = slips.filter((s: any) => s.paymentStatus === "paid").length;
-    const pendingCount = slips.filter((s: any) => s.paymentStatus === "pending").length;
+    const totalDisbursed = slips.reduce((sum, s) => sum + Number(s.netSalary || 0), 0);
+    const paidCount = slips.filter((s) => s.paymentStatus === "paid").length;
+    const pendingCount = slips.filter((s) => s.paymentStatus === "pending").length;
 
     return (
         <div className="space-y-6">
@@ -182,7 +203,7 @@ export default function SalaryHubPage() {
                             <div className="col-span-2 text-right">Action</div>
                         </div>
 
-                        {slips.map((slip: any) => {
+                        {slips.map((slip) => {
                             const teacher = slip.teacher;
                             const account = teacher?.account;
                             const name = account ? `${account.firstName} ${account.lastName}` : "Faculty";
@@ -308,7 +329,7 @@ export default function SalaryHubPage() {
                             {activeSlip?.paymentStatus !== "paid" && (
                                 <Button
                                     size="sm"
-                                    onClick={() => statusMutation.mutate({ slipId: activeSlip.id, status: "paid" })}
+                                    onClick={() => activeSlip && statusMutation.mutate({ slipId: activeSlip.id, status: "paid" })}
                                     disabled={statusMutation.isPending}
                                     className="rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 font-bold"
                                 >

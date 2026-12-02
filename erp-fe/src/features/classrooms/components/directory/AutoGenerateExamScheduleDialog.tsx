@@ -22,6 +22,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 
 interface PreviewSubjectPaper {
     subjectId: string;
@@ -127,10 +128,8 @@ export function AutoGenerateExamScheduleDialog({
             onOpenChange(false);
             if (onSuccess) onSuccess();
         },
-        onError: (err: any) => {
-            toast.error(
-                err?.response?.data?.message || "Failed to generate exam schedules."
-            );
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to generate exam schedules."));
         },
     });
 
@@ -240,7 +239,7 @@ export function AutoGenerateExamScheduleDialog({
                     ) : isError ? (
                         <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/5 text-destructive text-xs space-y-1">
                             <p className="font-bold">Cannot Preview Schedules</p>
-                            <p>{(error as any)?.response?.data?.message || (error as any)?.message || "Failed to load preview."}</p>
+                            <p>{getApiErrorMessage(error, "Failed to load preview.")}</p>
                             <Button size="sm" variant="outline" onClick={() => refetch()} className="mt-2 text-xs h-7">
                                 Try Again
                             </Button>

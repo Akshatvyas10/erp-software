@@ -23,12 +23,34 @@ import { DOCUMENT_CONTENT_DEFAULTS } from "./documentContentTemplates";
 import { StudentIdCardPreview } from "./previews/StudentIdCardPreview";
 import { CertificatePreview } from "./previews/CertificatePreview";
 import { usePermissions } from "@/store/hooks";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { cn } from "@/lib/utils";
+
+interface SchoolPreviewInfo {
+    schoolName?: string;
+    tagline?: string;
+    address?: string;
+    phone?: string;
+    primaryPhone?: string;
+    secondaryPhone?: string;
+    email?: string;
+    website?: string;
+    logoUrl?: string;
+    watermarkUrl?: string;
+    boardType?: string;
+    affiliationNumber?: string;
+    schoolCode?: string;
+    principalSignatureUrl?: string;
+    stampUrl?: string;
+    authorizedSignatoryName?: string;
+    authorizedSignatoryDesignation?: string;
+    updatedAt?: string;
+}
 
 interface DocumentTemplatesSectionProps {
     schoolName?: string;
     logoUrl?: string;
-    schoolInfo?: any;
+    schoolInfo?: SchoolPreviewInfo;
 }
 
 export function DocumentTemplatesSection({ schoolName, logoUrl, schoolInfo }: DocumentTemplatesSectionProps) {
@@ -56,8 +78,8 @@ export function DocumentTemplatesSection({ schoolName, logoUrl, schoolInfo }: Do
             setSelectedTemplateId(data.id);
             setEditingTemplate(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to create template");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to create template"));
         }
     });
 
@@ -71,8 +93,8 @@ export function DocumentTemplatesSection({ schoolName, logoUrl, schoolInfo }: Do
             setSelectedTemplateId(data.id);
             setEditingTemplate(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to update template");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update template"));
         }
     });
 
@@ -83,8 +105,8 @@ export function DocumentTemplatesSection({ schoolName, logoUrl, schoolInfo }: Do
             qc.invalidateQueries({ queryKey: ["documentTemplates"] });
             setSelectedTemplateId(data.id);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to duplicate template");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to duplicate template"));
         }
     });
 
@@ -94,8 +116,8 @@ export function DocumentTemplatesSection({ schoolName, logoUrl, schoolInfo }: Do
             toast.success(`Set "${data.name}" as default template`);
             qc.invalidateQueries({ queryKey: ["documentTemplates"] });
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to set default");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to set default"));
         }
     });
 
@@ -106,8 +128,8 @@ export function DocumentTemplatesSection({ schoolName, logoUrl, schoolInfo }: Do
             qc.invalidateQueries({ queryKey: ["documentTemplates"] });
             setSelectedTemplateId(null);
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to delete template");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to delete template"));
         }
     });
 

@@ -30,14 +30,19 @@ import {
 } from "@/components/ui/dialog";
 import type { Classroom, DayOfWeek, ClassroomSubject, ClassroomPeriod } from "@/types/erp";
 import api from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { ClassroomTimetableTab } from "@/features/classrooms/components/tabs/ClassroomTimetableTab";
 import {
     OverviewSummaryCards,
     PendingHomeworkList,
-    StudentUpdatesList
+    StudentUpdatesList,
+    type PendingHomeworkItem,
+    type StudentUpdateItem,
 } from "@/features/classrooms/components/overview";
+
+type PortalTabKey = "overview" | "classmates" | "timetable" | "homework" | "attendance" | "results" | "remarks";
 
 interface StudentClassroomPortalViewProps {
     classroomId: string;
@@ -52,11 +57,72 @@ interface ClassmateItem {
     isMonitor: boolean;
 }
 
+interface PortalTimetableSlot {
+    id?: string;
+    dayOfWeek?: string;
+    startTime: string;
+    endTime: string;
+    subject?: { name?: string };
+    classroomSubject?: { subject?: { name?: string } };
+    teacher?: { account?: { firstName?: string; lastName?: string } };
+}
+
+interface PortalAttendanceRecord {
+    id?: string;
+    attendanceDate?: string;
+    date?: string;
+    status: string;
+    remarks?: string;
+    subject?: { name?: string };
+}
+
+interface PortalAttendanceResponse {
+    records?: PortalAttendanceRecord[];
+    stats?: {
+        presentDays?: number;
+        present?: number;
+        absentDays?: number;
+        absent?: number;
+        totalDays?: number;
+        attendancePercentage?: number;
+    };
+}
+
+interface PortalHomeworkItem extends PendingHomeworkItem {
+    teacher?: {
+        firstName?: string;
+        lastName?: string;
+        account?: { firstName?: string; lastName?: string };
+    };
+}
+
+interface PortalRemarkItem {
+    id: string;
+    type: string;
+    remark: string;
+    createdAt?: string;
+    teacherName?: string;
+    homework?: { title?: string };
+    classroom?: { name?: string; section?: string };
+}
+
+interface PortalExamResultItem {
+    id?: string;
+    marksObtained?: number;
+    grade?: string;
+    exam?: {
+        name?: string;
+        date?: string;
+        maxMarks?: number;
+        subject?: { name?: string };
+    };
+}
+
 export function StudentClassroomPortalView({ classroomId }: StudentClassroomPortalViewProps) {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const todayDayName = format(new Date(), "EEEE") as DayOfWeek;
-    const [activeTab, setActiveTab] = useState<"overview" | "classmates" | "timetable" | "homework" | "attendance" | "results" | "remarks">("overview");
+    const [activeTab, setActiveTab] = useState<PortalTabKey>("overview");
     const [classmateSearch, setClassmateSearch] = useState("");
 
     // 1. Fetch Classroom Details (Safe Student Response)
@@ -70,7 +136,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     });
 
     // 2. Fetch Own Timetable
-    const { data: timetableData = [] } = useQuery({
+    const { data: timetableData = [] } = useQuery<PortalTimetableSlot[]>({
         queryKey: ["myTimetablePortal"],
         queryFn: async () => {
             const { data } = await api.get("/portal/student/timetable");
@@ -79,7 +145,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     });
 
     // 3. Fetch Own Attendance for this classroom
-    const { data: attendanceData, isLoading: attendanceLoading } = useQuery({
+    const { data: attendanceData, isLoading: attendanceLoading } = useQuery<PortalAttendanceResponse>({
         queryKey: ["myAttendancePortal", classroomId],
         queryFn: async () => {
             const { data } = await api.get(`/portal/student/attendance?classroomId=${classroomId}`);
@@ -89,7 +155,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     });
 
     // 4. Fetch Own Homework for this classroom
-    const { data: homeworks = [], isLoading: hwLoading } = useQuery({
+    const { data: homeworks = [], isLoading: hwLoading } = useQuery<PortalHomeworkItem[]>({
         queryKey: ["myHomeworkPortal", classroomId],
         queryFn: async () => {
             const { data } = await api.get(`/portal/student/homework?classroomId=${classroomId}`);
@@ -99,7 +165,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     });
 
     // 4b. Fetch Personal Teacher Remarks
-    const { data: remarks = [] } = useQuery({
+    const { data: remarks = [] } = useQuery<PortalRemarkItem[]>({
         queryKey: ["myRemarksPortal", classroomId],
         queryFn: async () => {
             const { data } = await api.get(`/portal/student/remarks?classroomId=${classroomId}`);
@@ -109,7 +175,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     });
 
     // 4c. Fetch Classroom-Scoped Updates Feed for Student
-    const { data: updates = [], isLoading: updatesLoading } = useQuery({
+    const { data: updates = [], isLoading: updatesLoading } = useQuery<StudentUpdateItem[]>({
         queryKey: ["myUpdatesPortal", classroomId],
         queryFn: async () => {
             const { data } = await api.get(`/portal/student/updates?classroomId=${classroomId}`);
@@ -121,16 +187,16 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     // Filter ONLY pending homework (not completed, not submitted, or revision required)
     const pendingHomeworks = useMemo(() => {
         return homeworks
-            .filter((hw: any) => {
+            .filter((hw) => {
                 const sub = hw.submissions?.[0];
                 const status = sub?.status || "PENDING";
                 return status === "PENDING" || status === "NOT_COMPLETED";
             })
-            .sort((a: any, b: any) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+            .sort((a, b) => new Date(a.dueDate || 0).getTime() - new Date(b.dueDate || 0).getTime());
     }, [homeworks]);
 
     // Detail modal for viewing full homework details from overview
-    const [selectedHomeworkDetail, setSelectedHomeworkDetail] = useState<any | null>(null);
+    const [selectedHomeworkDetail, setSelectedHomeworkDetail] = useState<PortalHomeworkItem | null>(null);
 
     // 4d. Submission Mutation for Student
     const submitHomeworkMutation = useMutation({
@@ -148,13 +214,13 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                 setSelectedHomeworkDetail(null);
             }
         },
-        onError: (err: any) => {
-            toast.error(err.response?.data?.message || "Failed to submit homework");
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to submit homework"));
         }
     });
 
     // 5. Fetch Own Published Exam Results
-    const { data: examResults = [] } = useQuery({
+    const { data: examResults = [] } = useQuery<PortalExamResultItem[]>({
         queryKey: ["myExamResultsPortal"],
         queryFn: async () => {
             const { data } = await api.get("/portal/student/exam-results");
@@ -180,11 +246,11 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
         );
     }, [classmates, classmateSearch]);
 
-    const attendanceRecords = attendanceData?.records || [];
+    const attendanceRecords = useMemo(() => attendanceData?.records || [], [attendanceData?.records]);
     const attendanceStats = useMemo(() => {
         const stats = attendanceData?.stats;
-        const present = stats?.presentDays ?? stats?.present ?? attendanceRecords.filter((r: any) => ['PRESENT', 'present', 'LATE', 'late'].includes(r.status)).length;
-        const absent = stats?.absentDays ?? stats?.absent ?? attendanceRecords.filter((r: any) => ['ABSENT', 'absent'].includes(r.status)).length;
+        const present = stats?.presentDays ?? stats?.present ?? attendanceRecords.filter((r) => ['PRESENT', 'present', 'LATE', 'late'].includes(r.status)).length;
+        const absent = stats?.absentDays ?? stats?.absent ?? attendanceRecords.filter((r) => ['ABSENT', 'absent'].includes(r.status)).length;
         const total = stats?.totalDays ?? (present + absent);
         const percentage = stats?.attendancePercentage ?? (total > 0 ? Math.round((present / total) * 100) : 100);
 
@@ -279,13 +345,13 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
     const subjectsCount = (classroom.subjects || []).length;
     const teacherSubjectsCount = new Set((classroom.subjects || []).map(s => s.teacherId).filter(Boolean)).size;
 
-    const scheduleSource = timetableData.length > 0 
+    const scheduleSource: PortalTimetableSlot[] = timetableData.length > 0 
         ? timetableData 
-        : (classroom.subjects || []).flatMap(s => (s as any).schedule || []);
+        : (classroom.subjects || []).flatMap(s => ((s as ClassroomSubject & { schedule?: PortalTimetableSlot[] }).schedule || []));
 
     const daySlots = scheduleSource
-        .filter((slot: any) => slot.dayOfWeek === todayDayName)
-        .sort((a: any, b: any) => (a.startTime > b.startTime ? 1 : -1));
+        .filter((slot) => slot.dayOfWeek === todayDayName)
+        .sort((a, b) => (a.startTime > b.startTime ? 1 : -1));
 
     return (
         <div className="space-y-6 text-foreground pb-10">
@@ -527,7 +593,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
             </div>
 
             {/* ── 3. Navigation Tabs (Identical Design & Pill Badges) ───────────────── */}
-            <Tabs value={activeTab} onValueChange={(val: any) => setActiveTab(val)} className="space-y-4">
+            <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as PortalTabKey)} className="space-y-4">
                 <ScrollableTabsList>
                     <TabsList className="inline-flex w-max justify-start flex-nowrap whitespace-nowrap bg-muted/50 p-1 sm:p-1.5 rounded-xl sm:rounded-2xl h-auto border border-border/80 gap-1 sm:gap-1.5 shadow-2xs">
                         <TabsTrigger value="overview" className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-bold gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl py-1.5 sm:py-2 px-3 sm:px-4">
@@ -594,7 +660,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                         <StudentUpdatesList
                             updates={updates}
                             isLoading={updatesLoading}
-                            onNavigateTab={(tab) => setActiveTab(tab as any)}
+                            onNavigateTab={(tab) => setActiveTab(tab as PortalTabKey)}
                         />
                     </div>
 
@@ -624,7 +690,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                                         <p className="text-xs font-bold">No periods scheduled for today</p>
                                     </div>
                                 ) : (
-                                    daySlots.slice(0, 3).map((slot: any, idx: number) => (
+                                    daySlots.slice(0, 3).map((slot, idx) => (
                                         <div key={slot.id || idx} className="p-2.5 rounded-xl border border-border/50 bg-muted/20 flex items-center justify-between text-xs">
                                             <div className="flex items-center gap-2">
                                                 <div className="w-6 h-6 rounded-md bg-primary/10 text-primary font-black text-xs flex items-center justify-center">
@@ -834,7 +900,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                                     <p className="text-[11px]">All coursework is up to date.</p>
                                 </div>
                             ) : (
-                                homeworks.map((hw: any) => {
+                                homeworks.map((hw) => {
                                     const submission = hw.submissions?.[0];
                                     const status = submission?.status || "PENDING";
                                     const teacherRemarks = hw.remarks || [];
@@ -963,7 +1029,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                                     <p className="text-[11px] text-muted-foreground mt-1">Keep up the great academic performance!</p>
                                 </div>
                             ) : (
-                                remarks.map((rem: any) => {
+                                remarks.map((rem) => {
                                     const getTypeBadge = (type: string) => {
                                         switch (type) {
                                             case "Homework":
@@ -1037,7 +1103,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                                     <p className="text-[11px]">Scores will appear here once officially published by your school.</p>
                                 </div>
                             ) : (
-                                examResults.map((res: any, idx: number) => (
+                                examResults.map((res, idx) => (
                                     <div key={res.id || idx} className="p-3.5 rounded-xl border border-border/50 bg-muted/20 flex items-center justify-between text-xs">
                                         <div>
                                             <p className="font-bold text-foreground text-sm">
@@ -1083,14 +1149,14 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                         <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-blue-500/20 bg-blue-500/5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Days Present</p>
                             <p className="text-xl sm:text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
-                                {attendanceStats.presentDays ?? attendanceRecords.filter((r: any) => ['PRESENT', 'present', 'LATE', 'late'].includes(r.status)).length}
+                                {attendanceStats.presentDays ?? attendanceRecords.filter((r) => ['PRESENT', 'present', 'LATE', 'late'].includes(r.status)).length}
                             </p>
                             <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5">Attended classes</p>
                         </div>
                         <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-rose-500/20 bg-rose-500/5">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Days Absent</p>
                             <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
-                                {attendanceStats.absentDays ?? attendanceRecords.filter((r: any) => ['ABSENT', 'absent'].includes(r.status)).length}
+                                {attendanceStats.absentDays ?? attendanceRecords.filter((r) => ['ABSENT', 'absent'].includes(r.status)).length}
                             </p>
                             <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5">Unexcused missed</p>
                         </div>
@@ -1117,7 +1183,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                                     <p className="text-[11px] text-muted-foreground mt-1">When your teachers record daily attendance, your presence history will appear here.</p>
                                 </div>
                             ) : (
-                                attendanceRecords.map((att: any, idx: number) => {
+                                attendanceRecords.map((att, idx) => {
                                     const dateVal = att.attendanceDate || att.date;
                                     const formattedDate = dateVal ? format(new Date(dateVal), "EEEE, MMMM dd, yyyy") : "Date Logged";
                                     const isPresent = ["PRESENT", "present"].includes(att.status);
