@@ -57,7 +57,12 @@ import FeePaymentReversal from './FeePaymentReversal.js';
 import FeeRefund from './FeeRefund.js';
 import FeeReminderLog from './FeeReminderLog.js';
 import { Vehicle, TransportRoute } from './Transport.js';
+import { HostelBlock, HostelRoom } from './Hostel.js';
+import { InventoryItem, ExpenseVoucher } from './InventoryExpense.js';
+import { Book, BookIssue } from './Library.js';
 import StudentProfileCorrectionRequest from './StudentProfileCorrectionRequest.js';
+import AdmissionLink from './AdmissionLink.js';
+import StudentConcession from './StudentConcession.js';
 
 const PermissionAuditLog = PermissionAuditLogInit(sequelize);
 
@@ -475,7 +480,15 @@ const db = {
     FeeReminderLog,
     Vehicle,
     TransportRoute,
+    HostelBlock,
+    HostelRoom,
+    InventoryItem,
+    ExpenseVoucher,
+    Book,
+    BookIssue,
     StudentProfileCorrectionRequest,
+    AdmissionLink,
+    StudentConcession,
 };
 
 export default db;
@@ -538,5 +551,13 @@ export {
     FeeReminderLog,
     Vehicle,
     TransportRoute,
+    HostelBlock,
+    HostelRoom,
+    InventoryItem,
+    ExpenseVoucher,
+    Book,
+    BookIssue,
     StudentProfileCorrectionRequest,
+    AdmissionLink,
+    StudentConcession,
 };

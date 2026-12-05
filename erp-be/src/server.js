@@ -65,7 +65,20 @@ const start = async () => {
             process.exit(1);
         });
     } catch (err) {
-        logger.error('Failed to start server:', err);
+        const code = err?.parent?.code || err?.original?.code || err?.code;
+        if (code === 'ENOTFOUND' || err?.name === 'SequelizeHostNotFoundError') {
+            logger.error(
+                `Database DNS resolution failed (${err.message}). ` +
+                'Check your internet/VPN/DNS connection and verify DATABASE_URL in erp-be/.env matches your Neon Console.'
+            );
+        } else if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT') {
+            logger.error(
+                `Database is unreachable (${code}: ${err.message}). ` +
+                'Verify your PostgreSQL/Neon instance is active and accessible.'
+            );
+        } else {
+            logger.error('Failed to start server:', err);
+        }
         process.exit(1);
     }
 };

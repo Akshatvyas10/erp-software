@@ -16,6 +16,7 @@ export const HostelBlock = sequelize.define('HostelBlock', {
     description: { type: DataTypes.TEXT, allowNull: true },
 }, {
     tableName: 'hostel_blocks',
+    paranoid: false,
     timestamps: true,
     underscored: true,
 });
@@ -39,6 +40,7 @@ export const HostelRoom = sequelize.define('HostelRoom', {
     status: { type: DataTypes.ENUM('AVAILABLE', 'FULL', 'MAINTENANCE'), defaultValue: 'AVAILABLE' },
 }, {
     tableName: 'hostel_rooms',
+    paranoid: false,
     timestamps: true,
     underscored: true,
 });

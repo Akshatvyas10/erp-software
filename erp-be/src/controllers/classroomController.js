@@ -96,6 +96,10 @@ const listClassrooms = async (req, res, next) => {
             Object.assign(where, searchCondition);
         }
 
+        if (req.academicYearId) {
+            where.academicYearId = req.academicYearId;
+        }
+
         const classrooms = await Classroom.findAll({
             where,
             include: [
@@ -323,7 +327,9 @@ const createClassroom = async (req, res, next) => {
         }
 
         const classroom = await Classroom.create({
-            classId, name, section, academicYear, roomNumber, classTeacherId, status,
+            classId, name, section, academicYear,
+            academicYearId: req.academicYearId || null,
+            roomNumber, classTeacherId, status,
             department, departmentId, buildingBlock, blockId, roomId,
             maxCapacity, monitorMaleId, monitorFemaleId
         }, { transaction: t });

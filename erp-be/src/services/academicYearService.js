@@ -1,6 +1,7 @@
 import db from '../models/index.js';
 const { AcademicYear, Classroom, StudentAcademicHistory, sequelize } = db;
 import { Op } from 'sequelize';
+import logger from '../utils/logger.js';
 
 /**
  * Generate standard display name for an Academic Year given start and end dates.
@@ -208,10 +209,81 @@ export const updateAcademicYear = async (id, { name, notes }, userId = null) => 
 };
 
 /**
- * Delete academic year with safety guard:
- * Prevent deleting if classrooms or student history reference this year.
+ * Create a new academic session with optional non-transactional setup carry-forward.
  */
-export const deleteAcademicYear = async (id) => {
+export const createAcademicYear = async ({
+    name,
+    startDate,
+    endDate,
+    notes = null,
+    activate = false,
+    carryForwardClassrooms = false,
+    sourceAcademicYearId = null,
+}, userId = null) => {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
+        throw new Error('startDate must be strictly before endDate');
+    }
+
+    const existing = await AcademicYear.findOne({ where: { name } });
+    if (existing) {
+        throw new Error(`Academic session "${name}" already exists`);
+    }
+
+    const created = await sequelize.transaction(async (transaction) => {
+        if (activate) {
+            await AcademicYear.update({ isCurrent: false }, { where: {}, transaction });
+        }
+
+        const year = await AcademicYear.create({
+            name,
+            startDate,
+            endDate,
+            notes,
+            status: activate ? 'ACTIVE' : 'UPCOMING',
+            isCurrent: Boolean(activate),
+            createdBy: userId,
+        }, { transaction });
+
+        if (carryForwardClassrooms && sourceAcademicYearId) {
+            const sourceClassrooms = await Classroom.findAll({
+                where: { academicYearId: sourceAcademicYearId },
+                raw: true,
+                transaction,
+            });
+            if (sourceClassrooms.length > 0) {
+                await Classroom.bulkCreate(
+                    sourceClassrooms.map((c) => ({
+                        name: c.name,
+                        section: c.section,
+                        academicYear: year.name,
+                        academicYearId: year.id,
+                        academicClassId: c.academic_class_id || c.academicClassId,
+                        departmentId: c.department_id || c.departmentId,
+                        roomNumber: c.room_number || c.roomNumber,
+                        maxCapacity: c.max_capacity || c.maxCapacity,
+                        status: 'ACTIVE',
+                    })),
+                    { transaction }
+                );
+            }
+        }
+
+        return year;
+    });
+
+    const { invalidateSessionCache } = await import('../middlewares/sessionContext.js');
+    await invalidateSessionCache();
+    logger.info(`[AcademicYear] Created session "${name}" (${created.id}) by user ${userId}`);
+    return created;
+};
+
+/**
+ * Delete academic year with safety guard:
+ * Prevent deleting if active or if any operational/financial records reference it.
+ */
+export const deleteAcademicYear = async (id, userId = null) => {
     const year = await AcademicYear.findByPk(id);
     if (!year) {
         throw new Error('Academic year not found');
@@ -221,21 +293,30 @@ export const deleteAcademicYear = async (id) => {
         throw new Error('Cannot delete the currently active Academic Year');
     }
 
-    // Safety checks against classrooms and student history
-    const classroomCount = await Classroom.count({
-        where: { academicYear: year.name },
-    });
+    const classroomCount = await Classroom.count({ where: { academicYearId: year.id } });
     if (classroomCount > 0) {
         throw new Error(`Cannot delete academic year: ${classroomCount} classroom(s) are linked to it`);
     }
 
-    const historyCount = await StudentAcademicHistory.count({
-        where: { academicYear: year.name },
-    });
+    const historyCount = await StudentAcademicHistory.count({ where: { academicYear: year.name } });
     if (historyCount > 0) {
         throw new Error(`Cannot delete academic year: ${historyCount} student academic record(s) are linked to it`);
     }
 
-    await year.destroy();
+    const [invoiceCount] = await sequelize.query(
+        `SELECT COUNT(*)::int AS cnt FROM "student_invoices" WHERE "academic_year_id" = :id AND "deleted_at" IS NULL`,
+        { replacements: { id: year.id } }
+    );
+    if (invoiceCount[0]?.cnt > 0) {
+        throw new Error(`Cannot delete academic year: ${invoiceCount[0].cnt} invoice(s) are linked to it`);
+    }
+
+    await sequelize.transaction(async (transaction) => {
+        await year.destroy({ transaction });
+    });
+
+    const { invalidateSessionCache } = await import('../middlewares/sessionContext.js');
+    await invalidateSessionCache();
+    logger.warn(`[AcademicYear] Deleted session "${year.name}" (${year.id}) by user ${userId}`);
     return { success: true };
 };

@@ -24,7 +24,7 @@ export const listClasses = async (req, res, next) => {
     try {
         const { search, status, academicYear, departmentId } = req.query;
         const classes = await AcademicClassService.listClasses(
-            { search, status, academicYear, departmentId },
+            { search, status, academicYear, academicYearId: req.academicYearId, departmentId },
             req.user,
             req.userRoles || []
         );

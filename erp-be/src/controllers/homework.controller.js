@@ -60,6 +60,10 @@ export const getHomeworks = async (req, res) => {
             }
         }
 
+        if (req.academicYearId) {
+            where.academicYearId = req.academicYearId;
+        }
+
         const homeworks = await Homework.findAll({
             where,
             include: [
@@ -220,6 +224,7 @@ export const createHomework = async (req, res) => {
             dueDate: payload.dueDate,
             subjectId: payload.subjectId,
             classroomId: targetClassId,
+            academicYearId: req.academicYearId || null,
             status: payload.status,
             teacherId: teacherId,
             createdById: req.user.id

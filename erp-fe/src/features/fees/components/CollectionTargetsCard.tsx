@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useAppSelector } from '@/store/hooks';
 import feeApi from '../api/feeApi';
 import queryKeys from '@/lib/queryKeys';
 import { formatMoney } from '../utils/moneyUtils';
@@ -44,8 +45,17 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
   classrooms,
   academicClasses = [],
 }) => {
+  const activeAcademicYearId = useAppSelector((s) => s.auth.activeAcademicYearId);
   const currentAcademicYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
-  const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>(currentAcademicYear?.id || '');
+  const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>(
+    activeAcademicYearId || currentAcademicYear?.id || ''
+  );
+
+  useEffect(() => {
+    if (activeAcademicYearId) {
+      setSelectedAcademicYear(activeAcademicYearId);
+    }
+  }, [activeAcademicYearId]);
   const [selectedClassroom, setSelectedClassroom] = useState<string>('ALL');
   const [selectedAcademicClass, setSelectedAcademicClass] = useState<string>('ALL');
   const [isExporting, setIsExporting] = useState<boolean>(false);

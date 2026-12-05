@@ -19,9 +19,35 @@ const updateYearBody = z.object({
     notes: z.string().trim().max(1000).optional().nullable(),
 });
 
+const createYearBody = z.object({
+    name: z.string().trim().min(4).max(30),
+    startDate: z.string().trim().min(1),
+    endDate: z.string().trim().min(1),
+    notes: z.string().trim().max(1000).optional().nullable(),
+    activate: z.boolean().optional(),
+    carryForwardClassrooms: z.boolean().optional(),
+    sourceAcademicYearId: z.string().uuid().optional().nullable(),
+});
+
 // Everyone authenticated can view academic years / current year
 router.get('/', authenticate, academicYearController.getAllYears);
 router.get('/current', authenticate, academicYearController.getCurrentYear);
+
+router.post(
+    '/',
+    authenticate,
+    requireRole('admin', 'super_admin'),
+    validateZod({ body: createYearBody }),
+    academicYearController.createYear
+);
+
+router.delete(
+    '/:id',
+    authenticate,
+    requireRole('super_admin'),
+    validateZod({ params: idParam }),
+    academicYearController.deleteYear
+);
 
 // Management routes require admin role
 router.post(

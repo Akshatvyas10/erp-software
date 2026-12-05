@@ -26,6 +26,12 @@ const Classroom = sequelize.define('Classroom', {
         type: DataTypes.STRING(20), allowNull: false,
         field: 'academic_year', comment: 'e.g. 2024-25'
     },
+    academicYearId: {
+        type: DataTypes.UUID, allowNull: true,
+        field: 'academic_year_id',
+        references: { model: 'academic_years', key: 'id' },
+        onDelete: 'SET NULL'
+    },
     roomNumber: {
         type: DataTypes.STRING(20), allowNull: true,
         field: 'room_number'

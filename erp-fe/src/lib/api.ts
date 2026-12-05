@@ -14,8 +14,11 @@ const api = axios.create({
 
 // ── Attach access token to every request ──────────────────────────────────────
 api.interceptors.request.use((config) => {
-    const token = store.getState().auth?.token;
+    const state = store.getState();
+    const token = state.auth?.token;
+    const activeAcademicYearId = state.auth?.activeAcademicYearId;
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    if (activeAcademicYearId) config.headers["x-academic-year-id"] = activeAcademicYearId;
     return config;
 });
 

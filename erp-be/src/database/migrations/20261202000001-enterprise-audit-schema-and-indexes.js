@@ -56,7 +56,7 @@ export const up = async (queryInterface, Sequelize, transaction) => {
         CREATE INDEX IF NOT EXISTS "idx_teachers_department" ON "teachers" ("department");
         CREATE INDEX IF NOT EXISTS "idx_homework_classroom_status" ON "homeworks" ("classroom_id", "status");
         CREATE INDEX IF NOT EXISTS "idx_admission_applications_status" ON "admission_applications" ("status");
-        CREATE INDEX IF NOT EXISTS "idx_permission_audit_logs_target_user" ON "permission_audit_logs" ("target_user_id", "created_at");
+        CREATE INDEX IF NOT EXISTS "idx_permission_audit_log_target_user" ON "permission_audit_log" ("target_user_id", "created_at");
         CREATE INDEX IF NOT EXISTS "idx_fee_payment_reversals_payment_id" ON "fee_payment_reversals" ("payment_id");
         CREATE INDEX IF NOT EXISTS "idx_correction_requests_student_status" ON "student_profile_correction_requests" ("student_id", "status");
         CREATE INDEX IF NOT EXISTS "idx_correction_requests_academic_year" ON "student_profile_correction_requests" ("academic_year_id");

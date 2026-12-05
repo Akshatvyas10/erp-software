@@ -1,7 +1,12 @@
-import { Menu, Bell, Search, PanelLeftClose, PanelLeftOpen, Sun, Moon } from "lucide-react";
+import { Menu, Bell, Search, PanelLeftClose, PanelLeftOpen, Sun, Moon, CalendarRange } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useThemeMode } from "@/store/hooks";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { useThemeMode, usePermissions, useAppDispatch, useAppSelector } from "@/store/hooks";
+import { fetchAcademicYears } from "@/features/school-config/api/academicYearApi";
+import { setActiveAcademicYearId } from "@/store/slices/authSlice";
 
 interface TopbarProps {
     onMobileMenuClick: () => void;
@@ -11,6 +16,30 @@ interface TopbarProps {
 
 export default function Topbar({ onMobileMenuClick, isCollapsed, onToggleCollapse }: TopbarProps) {
     const { mode, toggleMode } = useThemeMode();
+    const { can, roles = [] } = usePermissions();
+    const dispatch = useAppDispatch();
+    const qc = useQueryClient();
+    const activeAcademicYearId = useAppSelector((s) => s.auth.activeAcademicYearId);
+    const isSuperAdmin = roles.some((r) => ["super_admin", "super admin"].includes(String(r).toLowerCase()));
+    const canViewPrevious = isSuperAdmin || can("academic_session", "view_previous");
+
+    const { data: academicYears = [] } = useQuery({
+        queryKey: ["academic-years"],
+        queryFn: fetchAcademicYears,
+        staleTime: 60_000,
+    });
+
+    const visibleYears = canViewPrevious
+        ? academicYears
+        : academicYears.filter((y) => y.isCurrent);
+
+    const currentYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
+    const selectedYearId = activeAcademicYearId || currentYear?.id || "";
+
+    const handleSessionChange = (yearId: string) => {
+        dispatch(setActiveAcademicYearId(yearId));
+        qc.invalidateQueries();
+    };
 
     // Breadcrumb generator removed as breadcrumb section is disabled
 
@@ -50,6 +79,30 @@ export default function Topbar({ onMobileMenuClick, isCollapsed, onToggleCollaps
 
             {/* Right Section */}
             <div className="flex items-center gap-2 sm:gap-3">
+                {visibleYears.length > 0 && (
+                    <Select value={selectedYearId} onValueChange={handleSessionChange}>
+                        <SelectTrigger className="h-9 w-[140px] sm:w-[175px] rounded-xl bg-muted/50 border-border/80 text-xs font-semibold">
+                            <div className="flex items-center gap-1.5 truncate">
+                                <CalendarRange className="h-3.5 w-3.5 text-primary shrink-0" />
+                                <SelectValue placeholder="Session" />
+                            </div>
+                        </SelectTrigger>
+                        <SelectContent>
+                            {visibleYears.map((y) => (
+                                <SelectItem key={y.id} value={y.id} className="text-xs">
+                                    <div className="flex items-center gap-2">
+                                        <span>{y.name}</span>
+                                        {y.isCurrent && (
+                                            <Badge variant="secondary" className="text-[9px] px-1 py-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                                Active
+                                            </Badge>
+                                        )}
+                                    </div>
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                )}
 
                 {/* Search Bar */}
                 <div className="hidden md:flex relative group">

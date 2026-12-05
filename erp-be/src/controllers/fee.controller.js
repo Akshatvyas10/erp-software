@@ -51,7 +51,8 @@ export const deleteFeeHead = async (req, res, next) => {
 // ─── Fee Structures ────────────────────────────────────────────────────────────
 export const getFeeStructures = async (req, res, next) => {
     try {
-        const { academicYearId, classroomId, quota, isActive } = req.query;
+        const { classroomId, quota, isActive } = req.query;
+        const academicYearId = req.query.academicYearId || req.academicYearId;
         const structures = await feeService.getFeeStructures({
             academicYearId,
             classroomId,
@@ -113,7 +114,8 @@ export const deleteFeeStructure = async (req, res, next) => {
 // ─── Student Invoices ─────────────────────────────────────────────────────────
 export const getInvoices = async (req, res, next) => {
     try {
-        const { studentId, classroomId, academicYearId, status, search, page, limit } = req.query;
+        const { studentId, classroomId, status, search, page, limit } = req.query;
+        const academicYearId = req.query.academicYearId || req.academicYearId;
 
         // Zero-IDOR guard: Assert ownership for student or parent
         const accessibleStudentIds = await getAccessibleStudentIdsForUser(req.user, req.userRoles);
@@ -265,7 +267,7 @@ export const getStudentFeeLedger = async (req, res, next) => {
 
 export const getFeeSummaryStats = async (req, res, next) => {
     try {
-        const { academicYearId } = req.query;
+        const academicYearId = req.query.academicYearId || req.academicYearId;
         const stats = await feeService.getFeeSummaryStats({ academicYearId });
         return success(res, stats, 'Fee summary statistics retrieved successfully');
     } catch (err) {
@@ -276,7 +278,8 @@ export const getFeeSummaryStats = async (req, res, next) => {
 // ─── Fee Reminders Workflow ───────────────────────────────────────────────────
 export const getEligibleReminderStudents = async (req, res, next) => {
     try {
-        const { classroomId, periodKey, asOfDate, academicYearId } = req.query;
+        const { classroomId, periodKey, asOfDate } = req.query;
+        const academicYearId = req.query.academicYearId || req.academicYearId;
         const students = await feeService.getEligibleReminderStudents({
             classroomId,
             periodKey,

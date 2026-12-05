@@ -7,16 +7,15 @@ import { applyTenantWhere } from '../utils/tenantScope.js';
 
 const { Subject } = db;
 
-export const getAllSubjects = async ({ tenantId = null } = {}) => {
+export const getAllSubjects = async () => {
     return Subject.findAll({
-        where: applyTenantWhere({}, tenantId),
         order: [['name', 'ASC']],
     });
 };
 
-export const getSubjectById = async (id, { tenantId = null } = {}) => {
+export const getSubjectById = async (id) => {
     const subject = await Subject.findOne({
-        where: applyTenantWhere({ id }, tenantId),
+        where: { id },
     });
     if (!subject) throw new ApiError(404, 'Subject not found');
     return subject;
@@ -49,7 +48,6 @@ export const createSubject = async ({ code, name, type, description, isActive },
         type,
         description,
         isActive,
-        ...(tenantId ? { tenantId } : {}),
     });
 };
 

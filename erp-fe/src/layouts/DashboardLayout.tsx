@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { GlobalBreadcrumb } from "@/components/shared/GlobalBreadcrumb";
 import { PermissionUpdateDialog } from "@/components/shared/PermissionUpdateDialog";
+import { HistoricalSessionBanner } from "@/components/common/HistoricalSessionBanner";
 import { initializeSocket, disconnectSocket } from "@/lib/socket";
 import { useAppSelector } from "@/store/hooks";
 
@@ -79,6 +80,7 @@ export default function DashboardLayout() {
                         isCollapsed={isCollapsed}
                         onToggleCollapse={() => setIsCollapsed(!isCollapsed)}
                     />
+                    <HistoricalSessionBanner />
 
 
                     <main className="flex-1 overflow-y-auto bg-muted/40 relative" onScroll={handleScroll}>

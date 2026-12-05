@@ -16,6 +16,10 @@ const ClassroomStudent = sequelize.define('ClassroomStudent', {
     rollNumber: {
         type: DataTypes.STRING(20), allowNull: true, field: 'roll_number'
     },
+    academicYearId: {
+        type: DataTypes.UUID, allowNull: true, field: 'academic_year_id',
+        references: { model: 'academic_years', key: 'id' }, onDelete: 'SET NULL'
+    },
 }, {
     tableName: 'classroom_students',
     indexes: [

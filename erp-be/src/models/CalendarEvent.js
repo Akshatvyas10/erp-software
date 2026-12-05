@@ -47,6 +47,13 @@ const CalendarEvent = sequelize.define('CalendarEvent', {
         defaultValue: 'ALL',
         allowNull: false
     },
+    academicYearId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+        field: 'academic_year_id',
+        references: { model: 'academic_years', key: 'id' },
+        onDelete: 'SET NULL'
+    },
     target_class_id: {
         type: DataTypes.UUID,
         allowNull: true,

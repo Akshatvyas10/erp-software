@@ -37,6 +37,13 @@ const Homework = sequelize.define('Homework', {
         allowNull: false,
         field: 'created_by_id',
         references: { model: 'users', key: 'id' }
+    },
+    academicYearId: {
+        type: DataTypes.UUID,
+        allowNull: true,
+        field: 'academic_year_id',
+        references: { model: 'academic_years', key: 'id' },
+        onDelete: 'SET NULL'
     }
 }, {
     tableName: 'homeworks',

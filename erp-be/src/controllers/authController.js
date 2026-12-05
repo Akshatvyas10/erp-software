@@ -18,8 +18,17 @@ import {
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+const isProd = process.env.NODE_ENV === 'production';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
+
+const getRefreshCookieOptions = (remember = true) => ({
+    httpOnly: true,
+    secure: isProd,
+    sameSite: process.env.COOKIE_SAME_SITE || (isProd ? 'none' : 'lax'),
+    maxAge: remember ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000,
+    path: '/api/auth',
+});
 
 const buildTokenPayload = (user, roles, permissions) => ({
     sub: user.id,
@@ -129,13 +138,7 @@ const login = async (req, res, next) => {
             refreshTokenHash: updatedTokens,
         });
 
-        res.cookie('refreshToken', refreshToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
-            maxAge: remember ? 7 * 24 * 60 * 60 * 1000 : undefined,
-            path: '/api/auth',
-        });
+        res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(remember));
 
         // ── Fire login event → permission service pre-warms cache ──────────────
         permissionEmitter.emit('user:login', { userId: user.id });
@@ -162,14 +165,24 @@ const refresh = async (req, res, next) => {
         try { decoded = verifyRefreshToken(token); }
         catch { return error(res, 'Invalid or expired refresh token', 401); }
 
-        // 1. Verify Redis session (or fallback)
-        const isSessionActive = await validateSession(decoded.sub, decoded.jti);
+        // 1. Verify Redis session (or DB refreshTokenHash fallback in non-prod when Redis is offline)
+        let isSessionActive = await validateSession(decoded.sub, decoded.jti);
+        const user = await User.findOne({ where: { id: decoded.sub, isActive: true } });
+        if (!user) return error(res, 'User not found or deactivated', 401);
+
+        if (!isSessionActive && !isProd && user.refreshTokenHash) {
+            const hashes = user.refreshTokenHash.split('||').filter(Boolean);
+            for (const h of hashes) {
+                if (await bcrypt.compare(token, h)) {
+                    isSessionActive = true;
+                    break;
+                }
+            }
+        }
+
         if (!isSessionActive) {
             return error(res, 'Session expired or invalidated. Please log in again.', 401);
         }
-
-        const user = await User.findOne({ where: { id: decoded.sub, isActive: true } });
-        if (!user) return error(res, 'User not found or deactivated', 401);
 
         // 2. Rotate session in Redis: Revoke old refresh token, generate new paired tokens
         await revokeSession(user.id, decoded.jti);
@@ -189,13 +202,7 @@ const refresh = async (req, res, next) => {
             userAgent: req.headers['user-agent'],
         });
 
-        res.cookie('refreshToken', newRefreshToken, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-            path: '/api/auth',
-        });
+        res.cookie('refreshToken', newRefreshToken, getRefreshCookieOptions(true));
 
         // ── Fire refresh event → keep permission cache warm ────────────────────
         permissionEmitter.emit('user:refresh', { userId: user.id });

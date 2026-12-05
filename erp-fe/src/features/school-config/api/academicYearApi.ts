@@ -43,6 +43,19 @@ export const updateAcademicYear = async (
     return res.data.data;
 };
 
+export const createAcademicYear = async (payload: {
+    name: string;
+    startDate: string;
+    endDate: string;
+    notes?: string | null;
+    activate?: boolean;
+    carryForwardClassrooms?: boolean;
+    sourceAcademicYearId?: string | null;
+}): Promise<AcademicYear> => {
+    const res = await api.post('/academic-years', payload);
+    return res.data.data;
+};
+
 export const deleteAcademicYear = async (id: string): Promise<void> => {
     await api.delete(`/academic-years/${id}`);
 };

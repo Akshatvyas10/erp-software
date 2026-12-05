@@ -63,7 +63,7 @@ export class AcademicClassService {
     /**
      * List all academic classes with their sections and enrollment numbers.
      */
-    static async listClasses({ search = '', status = '', academicYear = '', departmentId = '' }, user, userRoles = []) {
+    static async listClasses({ search = '', status = '', academicYear = '', academicYearId = '', departmentId = '' }, user, userRoles = []) {
         const rolesLower = (userRoles || []).map(r => String(r).toLowerCase());
         const isPrivileged = rolesLower.some(r => ['admin', 'super_admin', 'principal'].includes(r));
         const isStandardTeacher = !isPrivileged && rolesLower.includes('teacher');
@@ -83,6 +83,7 @@ export class AcademicClassService {
 
         const sectionWhere = {};
         if (academicYear) sectionWhere.academicYear = academicYear;
+        if (academicYearId) sectionWhere.academicYearId = academicYearId;
 
         // If teacher, find which section IDs they are assigned to
         let teacherAssignedSectionIds = [];

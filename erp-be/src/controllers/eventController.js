@@ -80,6 +80,10 @@ export const getEvents = async (req, res, next) => {
             };
         }
 
+        if (req.academicYearId) {
+            where.academicYearId = req.academicYearId;
+        }
+
         const events = await CalendarEvent.findAll({
             where,
             include: [
@@ -131,6 +135,7 @@ export const createEvent = async (req, res, next) => {
             status: data.status,
             target_audience: data.targetAudience,
             target_class_id: data.targetClassId,
+            academicYearId: req.academicYearId || null,
             created_by: req.user.id
         });
 

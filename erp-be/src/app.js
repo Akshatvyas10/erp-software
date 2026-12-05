@@ -62,7 +62,7 @@ app.use(
         },
         credentials: true,
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-        allowedHeaders: ['Content-Type', 'Authorization'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'x-academic-year-id'],
     })
 );
 
@@ -132,6 +132,9 @@ app.get('/health', async (req, res) => {
 });
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
+import sessionContext, { preventHistoricalSessionWrite } from './middlewares/sessionContext.js';
+
+app.use('/api', sessionContext);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/roles', roleRoutes);
@@ -139,15 +142,15 @@ app.use('/api/permissions', permissionRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/teachers', teacherRoutes);
 app.use('/api/salary', salaryRoutes);
-app.use('/api/attendance', attendanceRoutes); // Teacher attendance
-app.use('/api/student-attendance', studentAttendanceRoutes); // Student attendance
+app.use('/api/attendance', preventHistoricalSessionWrite, attendanceRoutes); // Teacher attendance
+app.use('/api/student-attendance', preventHistoricalSessionWrite, studentAttendanceRoutes); // Student attendance
 app.use('/api/departments', departmentRoutes);
 app.use('/api/classes', academicClassRoutes);
-app.use('/api/classrooms', classroomRoutes);
+app.use('/api/classrooms', preventHistoricalSessionWrite, classroomRoutes);
 app.use('/api/subjects', subjectRoutes);
-app.use('/api/homeworks', homeworkRoutes);
-app.use('/api/events', eventRoutes);
-app.use('/api/exams', examRoutes);
+app.use('/api/homeworks', preventHistoricalSessionWrite, homeworkRoutes);
+app.use('/api/events', preventHistoricalSessionWrite, eventRoutes);
+app.use('/api/exams', preventHistoricalSessionWrite, examRoutes);
 app.use('/api/admissions', admissionRoutes);
 app.use('/api/school-config/classroom', classroomConfigRoutes);
 app.use('/api/school-config', schoolConfigRoutes);
@@ -163,7 +166,7 @@ app.use('/api/student-leaves', studentLeaveRoutes);
 app.use('/api/portal', portalRoutes);
 app.use('/api/document-templates', documentTemplateRoutes);
 app.use('/api/id-cards', idCardRoutes);
-app.use('/api/fees', feeRoutes);
+app.use('/api/fees', preventHistoricalSessionWrite, feeRoutes);
 
 // ─── 404 handler ──────────────────────────────────────────────────────────────
 app.use((req, res) => {

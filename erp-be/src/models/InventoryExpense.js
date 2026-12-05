@@ -19,6 +19,7 @@ export const InventoryItem = sequelize.define('InventoryItem', {
     status: { type: DataTypes.ENUM('IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK'), defaultValue: 'IN_STOCK' },
 }, {
     tableName: 'inventory_items',
+    paranoid: false,
     timestamps: true,
     underscored: true,
 });
@@ -41,6 +42,7 @@ export const ExpenseVoucher = sequelize.define('ExpenseVoucher', {
     status: { type: DataTypes.ENUM('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED'), defaultValue: 'APPROVED' },
 }, {
     tableName: 'expense_vouchers',
+    paranoid: false,
     timestamps: true,
     underscored: true,
 });

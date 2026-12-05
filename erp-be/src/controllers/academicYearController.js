@@ -48,22 +48,30 @@ export const activateYear = async (req, res, next) => {
     }
 };
 
+export const createYear = async (req, res) => {
+    try {
+        const year = await academicYearService.createAcademicYear(req.body, req.user?.id);
+        return success(res, year, 'Academic session created successfully', 201);
+    } catch (err) {
+        return error(res, err.message, 400);
+    }
+};
+
+export const deleteYear = async (req, res) => {
+    try {
+        const result = await academicYearService.deleteAcademicYear(req.params.id, req.user?.id);
+        return success(res, result, 'Academic session deleted successfully');
+    } catch (err) {
+        return error(res, err.message, 400);
+    }
+};
+
 export const updateYear = async (req, res, next) => {
     try {
         const { id } = req.params;
         const { name, notes } = req.body;
         const year = await academicYearService.updateAcademicYear(id, { name, notes }, req.user?.id);
         return success(res, year, 'Academic year updated successfully');
-    } catch (err) {
-        return error(res, err.message, 400);
-    }
-};
-
-export const deleteYear = async (req, res, next) => {
-    try {
-        const { id } = req.params;
-        await academicYearService.deleteAcademicYear(id);
-        return success(res, null, 'Academic year deleted successfully');
     } catch (err) {
         return error(res, err.message, 400);
     }

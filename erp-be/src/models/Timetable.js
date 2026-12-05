@@ -16,6 +16,10 @@ const Timetable = sequelize.define('Timetable', {
     },
     startTime: { type: DataTypes.TIME, allowNull: false, field: 'start_time' },
     endTime: { type: DataTypes.TIME, allowNull: false, field: 'end_time' },
+    academicYearId: {
+        type: DataTypes.UUID, allowNull: true, field: 'academic_year_id',
+        references: { model: 'academic_years', key: 'id' }, onDelete: 'SET NULL'
+    },
 }, {
     tableName: 'timetables',
     indexes: [

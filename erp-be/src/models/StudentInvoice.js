@@ -76,6 +76,32 @@ const StudentInvoice = sequelize.define('StudentInvoice', {
         defaultValue: 0.00,
         field: 'waived_fine_amount',
     },
+    concessionAmount: {
+        type: DataTypes.DECIMAL(10, 2),
+        defaultValue: 0.00,
+        field: 'concession_amount',
+    },
+    lateFineCalculated: {
+        type: DataTypes.DECIMAL(10, 2),
+        defaultValue: 0.00,
+        field: 'late_fine_calculated',
+    },
+    lateFineWaived: {
+        type: DataTypes.DECIMAL(10, 2),
+        defaultValue: 0.00,
+        field: 'late_fine_waived',
+    },
+    fineWaiverReason: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        field: 'fine_waiver_reason',
+    },
+    fineWaivedById: {
+        type: DataTypes.UUID,
+        allowNull: true,
+        field: 'fine_waived_by_id',
+        references: { model: 'users', key: 'id' },
+    },
     totalAmount: {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,

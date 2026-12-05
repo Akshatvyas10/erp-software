@@ -10,9 +10,12 @@ import {
     CalendarCheck,
     ChevronRight,
     Edit3,
+    Plus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/lib/errorUtils";
+import { usePermissions } from "@/store/hooks";
+import { CreateSessionModal } from "./CreateSessionModal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +32,10 @@ import {
 
 export function AcademicYearManagerCard() {
     const queryClient = useQueryClient();
+    const { can, roles = [] } = usePermissions();
+    const isAdminOrSuper = roles.some((r) => ["admin", "super_admin", "super admin"].includes(String(r).toLowerCase()));
+    const canCreateSession = isAdminOrSuper || can("academic_session", "create");
+    const [createOpen, setCreateOpen] = useState(false);
     const [editingYear, setEditingYear] = useState<AcademicYear | null>(null);
     const [confirmActivateId, setConfirmActivateId] = useState<string | null>(null);
     const [editName, setEditName] = useState("");
@@ -130,6 +137,12 @@ export function AcademicYearManagerCard() {
                             </CardDescription>
                         </div>
                     </div>
+                    {canCreateSession && (
+                        <Button size="sm" onClick={() => setCreateOpen(true)} className="gap-1.5 rounded-xl text-xs shrink-0 self-start sm:self-auto">
+                            <Plus className="w-3.5 h-3.5" />
+                            Create Session
+                        </Button>
+                    )}
                 </div>
             </CardHeader>
 
@@ -315,6 +328,11 @@ export function AcademicYearManagerCard() {
                     </div>
                 </div>
             </ResponsiveModal>
+            <CreateSessionModal
+                open={createOpen}
+                onOpenChange={setCreateOpen}
+                existingYears={years}
+            />
         </Card>
     );
 }

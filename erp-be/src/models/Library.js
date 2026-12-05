@@ -21,6 +21,7 @@ export const Book = sequelize.define('Book', {
     isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
 }, {
     tableName: 'library_books',
+    paranoid: false,
     timestamps: true,
     underscored: true,
 });
@@ -59,6 +60,7 @@ export const BookIssue = sequelize.define('BookIssue', {
     notes: { type: DataTypes.TEXT, allowNull: true },
 }, {
     tableName: 'library_book_issues',
+    paranoid: false,
     timestamps: true,
     underscored: true,
 });
