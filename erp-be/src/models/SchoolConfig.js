@@ -172,6 +172,12 @@ const SchoolConfig = sequelize.define(
                 maxRemindersPerDay: 1,
             },
         },
+        gradeScale: {
+            type: DataTypes.JSONB,
+            allowNull: true,
+            field: 'grade_scale',
+            defaultValue: null,
+        },
     },
     {
         tableName: 'school_configs',

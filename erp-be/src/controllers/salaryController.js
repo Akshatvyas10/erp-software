@@ -1,9 +1,17 @@
 'use strict';
 
 import { Op } from 'sequelize';
+import PDFDocument from 'pdfkit';
 import db from '../models/index.js';
-const { Teacher, SalarySlip, TeacherAttendance, User } = db;
+const { Teacher, SalarySlip, TeacherAttendance, User, SchoolConfig } = db;
 import { success, error } from '../utils/apiResponse.js';
+import { sendSalarySlipEmail } from '../services/email.service.js';
+import { calculateSalary } from '../utils/salaryCalc.js';
+import {
+    previewTeacherSalary,
+    generateTeacherSalarySlip,
+    updateSlipPaymentStatus,
+} from '../services/salary.service.js';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -12,61 +20,6 @@ const teacherFields = ['id', 'teacherId', 'employeeNumber', 'department', 'desig
     'bankName', 'accountNumber', 'ifscCode'];
 
 const accountFields = ['id', 'userId', 'firstName', 'lastName', 'email'];
-
-/**
- * Calculate salary for a teacher for a given month/year based on attendance.
- */
-const calculateSalary = (teacher, attendanceRows, month, year) => {
-    const totalWorkingDays = attendanceRows.length;
-    const present = attendanceRows.filter(a => a.status === 'present').length;
-    const halfDays = attendanceRows.filter(a => a.status === 'half_day').length;
-    const onLeave = attendanceRows.filter(a => a.status === 'on_leave').length;
-    const absent = attendanceRows.filter(a => a.status === 'absent').length;
-    const totalHoursWorked = attendanceRows.reduce((sum, a) => sum + parseFloat(a.hoursWorked || 0), 0);
-
-    let basicSalary = 0;
-    let absentDeduction = 0;
-    let unpaidLeaveDeduction = 0;
-
-    if (teacher.salaryType === 'fixed_monthly') {
-        const monthly = parseFloat(teacher.fixedMonthlySalary || 0);
-        const perDay = totalWorkingDays > 0 ? monthly / totalWorkingDays : 0;
-
-        basicSalary = monthly;
-        absentDeduction = absent * perDay;
-        unpaidLeaveDeduction = 0; // casual/sick leaves are paid
-
-        // Half day deducts half a day's pay
-        absentDeduction += (halfDays * perDay * 0.5);
-
-    } else {
-        // hourly
-        const rate = parseFloat(teacher.hourlyRate || 0);
-        basicSalary = totalHoursWorked * rate;
-    }
-
-    const totalDeductions = absentDeduction + unpaidLeaveDeduction;
-    const grossSalary = basicSalary;
-    const netSalary = Math.max(0, grossSalary - totalDeductions);
-
-    return {
-        month, year,
-        totalWorkingDays, presentDays: present, absentDays: absent,
-        leaveDays: onLeave, halfDays, totalHoursWorked,
-        salaryType: teacher.salaryType,
-        basicSalary: parseFloat(basicSalary.toFixed(2)),
-        hourlyRate: parseFloat(teacher.hourlyRate || 0),
-        grossSalary: parseFloat(grossSalary.toFixed(2)),
-        absentDeduction: parseFloat(absentDeduction.toFixed(2)),
-        unpaidLeaveDeduction: parseFloat(unpaidLeaveDeduction.toFixed(2)),
-        otherDeductions: 0,
-        totalDeductions: parseFloat(totalDeductions.toFixed(2)),
-        netSalary: parseFloat(netSalary.toFixed(2)),
-        bankName: teacher.bankName,
-        accountNumber: teacher.accountNumber,
-        ifscCode: teacher.ifscCode,
-    };
-};
 
 const isPrivilegedSalaryUser = (req) => {
     const rolesLower = (req.userRoles || []).map(r => String(r).toLowerCase());
@@ -98,28 +51,12 @@ const previewSalary = async (req, res, next) => {
             return error(res, 'Valid month (1-12) and year are required', 422);
         }
 
-        const teacher = await Teacher.findByPk(teacherId, {
-            attributes: teacherFields,
-            include: [{ model: User, as: 'account', attributes: accountFields }],
-        });
-        if (!teacher) return error(res, 'Teacher not found', 404);
-
-        const start = `${year}-${String(month).padStart(2, '0')}-01`;
-        const end = new Date(year, month, 0).toISOString().split('T')[0]; // last day
-
-        const attendance = await TeacherAttendance.findAll({
-            where: { teacherId, date: { [Op.between]: [start, end] } },
-            order: [['date', 'ASC']],
-        });
-
-        const calculation = calculateSalary(teacher, attendance, month, year);
-
-        return success(res, {
-            teacher: { ...teacher.toJSON(), account: teacher.account },
-            attendance,
-            calculation,
-        });
-    } catch (err) { next(err); }
+        const data = await previewTeacherSalary({ teacherId, month, year });
+        return success(res, data);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ─── POST /api/salary/:teacherId/generate ────────────────────────────────────
@@ -133,41 +70,20 @@ const generateSalarySlip = async (req, res, next) => {
 
         if (!month || !year) return error(res, 'month and year are required', 422);
 
-        const teacher = await Teacher.findByPk(teacherId, {
-            attributes: teacherFields,
-            include: [{ model: User, as: 'account', attributes: accountFields }],
-        });
-        if (!teacher) return error(res, 'Teacher not found', 404);
-
-        const start = `${year}-${String(month).padStart(2, '0')}-01`;
-        const end = new Date(year, month, 0).toISOString().split('T')[0];
-
-        const attendance = await TeacherAttendance.findAll({
-            where: { teacherId, date: { [Op.between]: [start, end] } },
+        const { slip, created } = await generateTeacherSalarySlip({
+            req,
+            teacherId,
+            month,
+            year,
+            otherDeductions,
+            remarks,
         });
 
-        const calc = calculateSalary(teacher, attendance, month, year);
-        calc.otherDeductions = parseFloat(otherDeductions);
-        calc.totalDeductions = parseFloat((calc.absentDeduction + calc.unpaidLeaveDeduction + calc.otherDeductions).toFixed(2));
-        calc.netSalary = parseFloat(Math.max(0, calc.grossSalary - calc.totalDeductions).toFixed(2));
-        calc.remarks = remarks;
-
-        const [slip, created] = await SalarySlip.upsert(
-            { teacherId, ...calc },
-            { returning: true }
-        );
-
-        const full = await SalarySlip.findByPk(slip.id ?? slip[0]?.id, {
-            include: [{
-                model: Teacher,
-                as: 'teacher',
-                attributes: teacherFields,
-                include: [{ model: User, as: 'account', attributes: accountFields }],
-            }],
-        });
-
-        return success(res, { slip: full }, created ? 'Salary slip generated' : 'Salary slip updated', 201);
-    } catch (err) { next(err); }
+        return success(res, { slip }, created ? 'Salary slip generated' : 'Salary slip updated', 201);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ─── GET /api/salary/:teacherId ───────────────────────────────────────────────
@@ -218,15 +134,17 @@ const getSalarySlip = async (req, res, next) => {
 const updatePaymentStatus = async (req, res, next) => {
     try {
         const { status, paymentDate } = req.body;
-        const slip = await SalarySlip.findByPk(req.params.slipId);
-        if (!slip) return error(res, 'Slip not found', 404);
-        await slip.update({
-            paymentStatus: status,
-            paymentDate: paymentDate || new Date(),
-            paidBy: req.user?.id,
+        const slip = await updateSlipPaymentStatus({
+            req,
+            slipId: req.params.slipId,
+            status,
+            paymentDate,
         });
         return success(res, { slip }, 'Payment status updated');
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ─── GET /api/salary ──────────────────────────────────────────────────────────
@@ -263,7 +181,95 @@ const listAllSalarySlips = async (req, res, next) => {
     } catch (err) { next(err); }
 };
 
+const buildSalarySlipPdfBuffer = (slip, schoolName = 'School ERP') =>
+    new Promise((resolve, reject) => {
+        const doc = new PDFDocument({ size: 'A4', margin: 48 });
+        const chunks = [];
+        doc.on('data', (c) => chunks.push(c));
+        doc.on('end', () => resolve(Buffer.concat(chunks)));
+        doc.on('error', reject);
+
+        const teacher = slip.teacher || {};
+        const acc = teacher.account || {};
+        const teacherName = `${acc.firstName || ''} ${acc.lastName || ''}`.trim() || 'Teacher';
+
+        doc.fontSize(18).font('Helvetica-Bold').text(schoolName, { align: 'center' });
+        doc.moveDown(0.2);
+        doc.fontSize(12).font('Helvetica').fillColor('#475569').text(`Official Salary Slip — ${slip.month}/${slip.year}`, { align: 'center' });
+        doc.moveDown(1);
+
+        doc.fillColor('#0F172A').fontSize(11).font('Helvetica-Bold').text('Employee Details');
+        doc.moveTo(48, doc.y + 4).lineTo(547, doc.y + 4).strokeColor('#CBD5E1').stroke();
+        doc.moveDown(0.6);
+
+        doc.font('Helvetica').fontSize(10);
+        doc.text(`Name: ${teacherName}`);
+        doc.text(`Employee No: ${teacher.employeeNumber || 'N/A'}    |    Designation: ${teacher.designation || 'Teacher'}`);
+        doc.text(`Department: ${teacher.department || 'General'}    |    Payment Status: ${String(slip.paymentStatus || 'pending').toUpperCase()}`);
+        doc.moveDown(1);
+
+        doc.font('Helvetica-Bold').fontSize(11).text('Attendance & Earnings Summary');
+        doc.moveTo(48, doc.y + 4).lineTo(547, doc.y + 4).strokeColor('#CBD5E1').stroke();
+        doc.moveDown(0.6);
+
+        doc.font('Helvetica').fontSize(10);
+        doc.text(`Working Days: ${slip.totalWorkingDays ?? 0}   |   Present: ${slip.presentDays ?? 0}   |   Half Days: ${slip.halfDays ?? 0}   |   Leave: ${slip.leaveDays ?? 0}   |   Absent: ${slip.absentDays ?? 0}`);
+        doc.moveDown(0.5);
+        doc.text(`Basic / Gross Salary: Rs. ${Number(slip.grossSalary || 0).toFixed(2)}`);
+        doc.text(`Absent Deduction: Rs. ${Number(slip.absentDeduction || 0).toFixed(2)}`);
+        doc.text(`Unpaid Leave Deduction: Rs. ${Number(slip.unpaidLeaveDeduction || 0).toFixed(2)}`);
+        doc.text(`Other Deductions: Rs. ${Number(slip.otherDeductions || 0).toFixed(2)}`);
+        doc.text(`Total Deductions: Rs. ${Number(slip.totalDeductions || 0).toFixed(2)}`);
+        doc.moveDown(0.5);
+        doc.font('Helvetica-Bold').fontSize(12).fillColor('#059669').text(`Net Payable: Rs. ${Number(slip.netSalary || 0).toFixed(2)}`);
+
+        doc.moveDown(2);
+        doc.fillColor('#64748B').font('Helvetica').fontSize(9).text('This is a computer-generated salary slip and does not require a physical signature.', { align: 'center' });
+        doc.end();
+    });
+
+// ─── POST /api/salary/slip/:slipId/email ──────────────────────────────────────
+const emailSalarySlip = async (req, res, next) => {
+    try {
+        const slip = await SalarySlip.findByPk(req.params.slipId, {
+            include: [{
+                model: Teacher,
+                as: 'teacher',
+                attributes: teacherFields,
+                include: [{ model: User, as: 'account', attributes: accountFields }],
+            }],
+        });
+        if (!slip) return error(res, 'Salary slip not found', 404);
+        if (!canAccessTeacherSalary(req, slip.teacherId)) {
+            return error(res, 'Forbidden: You can only email your own salary slip.', 403);
+        }
+
+        const acc = slip.teacher?.account;
+        const teacherEmail = acc?.email;
+        if (!teacherEmail) {
+            return error(res, 'Teacher does not have a valid email address on file', 400);
+        }
+
+        const schoolCfg = await SchoolConfig.findOne({ attributes: ['schoolName'] });
+        const pdfBuffer = await buildSalarySlipPdfBuffer(slip, schoolCfg?.schoolName || 'School ERP');
+        const teacherName = `${acc.firstName || ''} ${acc.lastName || ''}`.trim() || 'Teacher';
+
+        await sendSalarySlipEmail({
+            teacherEmail,
+            teacherName,
+            month: slip.month,
+            year: slip.year,
+            netSalary: slip.netSalary,
+            grossSalary: slip.grossSalary,
+            totalDeductions: slip.totalDeductions,
+            pdfBase64: pdfBuffer.toString('base64'),
+        });
+
+        return success(res, { queued: true, email: teacherEmail }, 'Salary slip email queued successfully');
+    } catch (err) { next(err); }
+};
+
 export {
-    previewSalary, generateSalarySlip, getTeacherSalarySlips,
-    getSalarySlip, updatePaymentStatus, listAllSalarySlips,
+    calculateSalary, previewSalary, generateSalarySlip, getTeacherSalarySlips,
+    getSalarySlip, updatePaymentStatus, listAllSalarySlips, emailSalarySlip,
 };

@@ -10,6 +10,10 @@ import * as examController from '../controllers/examController.js';
 const router = express.Router();
 
 const idParam = z.object({ id: z.string().uuid('Invalid UUID parameter') });
+const reportCardParams = z.object({
+    scheduleId: z.string().uuid('Invalid scheduleId'),
+    studentId: z.string().uuid('Invalid studentId'),
+});
 const createScheduleBody = z.object({
     name: z.string().trim().min(1, 'Schedule name is required').max(150),
     type: z.string().trim().min(1).max(60),
@@ -43,13 +47,31 @@ const upsertResultsBody = z.object({
         remarks: z.string().trim().max(500).optional().nullable(),
     })).min(1, 'At least one result entry is required'),
 });
+const importResultsBody = z.object({
+    rows: z.array(z.object({
+        studentId: z.string().uuid().optional(),
+        admissionNumber: z.string().trim().min(1).optional(),
+        marksObtained: z.union([z.coerce.number().min(0).max(1000), z.string(), z.null()]).optional(),
+        isAbsent: z.union([z.boolean(), z.string()]).optional(),
+        remarks: z.string().trim().max(500).optional().nullable(),
+    })).min(1, 'At least one CSV row is required'),
+});
+const gradeScaleBody = z.object({
+    gradeScale: z.array(z.object({
+        minPercentage: z.coerce.number().min(0).max(100),
+        grade: z.string().trim().min(1).max(10),
+    })).min(1),
+});
 
 router.use(authenticate);
 
 // Viewing exams, schedules, and published results
 router.get('/', requirePermission('exams', 'read'), examController.listExams);
+router.get('/grade-scale', requirePermission('exams', 'read'), examController.getGradeScale);
+router.put('/grade-scale', requirePermission('exams', 'manage'), validateZod({ body: gradeScaleBody }), examController.updateGradeScale);
 router.get('/schedules', requirePermission('exams', 'read'), examController.listSchedules);
 router.get('/schedules/:id/results-matrix', requirePermission('exams', 'read'), validateZod({ params: idParam }), examController.getScheduleMatrix);
+router.get('/schedules/:scheduleId/report-card/:studentId/pdf', requirePermission('exams', 'read'), validateZod({ params: reportCardParams }), examController.downloadReportCardPdf);
 router.get('/:id/results', requirePermission('exams', 'read'), validateZod({ params: idParam }), examController.getResults);
 
 // Exam schedule management & automation
@@ -66,6 +88,7 @@ router.post('/', requirePermission('exams', 'create'), validateZod({ body: creat
 router.put('/:id', requirePermission('exams', 'update'), validateZod({ params: idParam, body: updateExamBody }), examController.updateExam);
 router.delete('/:id', requirePermission('exams', 'manage'), validateZod({ params: idParam }), examController.deleteExam);
 router.post('/:id/results', requirePermission('exams', 'update'), validateZod({ params: idParam, body: upsertResultsBody }), examController.upsertResults);
+router.post('/:id/results/import', requirePermission('exams', 'update'), validateZod({ params: idParam, body: importResultsBody }), examController.importExamResultsCsv);
 router.post('/:id/publish', requirePermission('exams', 'manage'), validateZod({ params: idParam }), examController.publishResults);
 
 export default router;

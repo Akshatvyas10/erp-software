@@ -6,6 +6,7 @@ import authenticate from '../middlewares/authenticate.js';
 import { requireRole } from '../middlewares/authorize.js';
 import attachTenantContext from '../middlewares/tenantContext.js';
 import validateZod from '../middlewares/zodValidator.js';
+import { preventHistoricalSessionWrite } from '../middlewares/sessionContext.js';
 import * as portalController from '../controllers/studentPortalController.js';
 
 const router = express.Router();
@@ -69,6 +70,7 @@ router.get('/student/profile-corrections/config', portalController.getMyCorrecti
 router.get('/student/profile-corrections', portalController.getMyCorrectionHistory);
 router.post(
     '/student/profile-corrections',
+    preventHistoricalSessionWrite,
     validateZod({ body: submitCorrectionSchema }),
     portalController.submitMyCorrectionRequest
 );

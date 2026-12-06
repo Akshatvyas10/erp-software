@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/lib/errorUtils";
+import { useSessionMode } from "@/hooks/useSessionMode";
 
 interface StudentLeaveReview {
     id: string;
@@ -61,6 +62,7 @@ interface StudentLeaveReview {
 
 export default function StudentLeavesApprovalPage() {
     const queryClient = useQueryClient();
+    const { isReadOnly } = useSessionMode();
     const [searchTerm, setSearchTerm] = useState("");
     const [statusFilter, setStatusFilter] = useState("PENDING");
 
@@ -230,7 +232,7 @@ export default function StudentLeavesApprovalPage() {
 
                                 <div className="flex items-center gap-2 self-end sm:self-center">
                                     {getStatusBadge(item.status)}
-                                    {item.status === "PENDING" && (
+                                    {item.status === "PENDING" && !isReadOnly && (
                                         <div className="flex items-center gap-1.5 ml-2">
                                             <Button
                                                 size="sm"

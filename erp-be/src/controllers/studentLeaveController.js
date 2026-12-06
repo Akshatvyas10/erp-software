@@ -1,6 +1,7 @@
 'use strict';
 import * as studentLeaveService from '../services/studentLeave.service.js';
 import { success, error } from '../utils/apiResponse.js';
+import { resolveSessionId } from '../middlewares/sessionContext.js';
 
 /**
  * GET /api/student-leaves
@@ -8,9 +9,11 @@ import { success, error } from '../utils/apiResponse.js';
  */
 export const getReviewableLeaves = async (req, res, next) => {
     try {
+        const academicYearId = resolveSessionId(req);
         const leaves = await studentLeaveService.getReviewableStudentLeaves({
             user: req.user,
-            query: req.query
+            query: req.query,
+            academicYearId,
         });
         return success(res, leaves, 'Student leave requests fetched successfully');
     } catch (err) {
@@ -47,7 +50,8 @@ export const getMyLeaves = async (req, res, next) => {
         if (!studentId) {
             return error(res, 'Student profile not associated with this account.', 400);
         }
-        const leaves = await studentLeaveService.getStudentOwnLeaves(studentId);
+        const academicYearId = resolveSessionId(req);
+        const leaves = await studentLeaveService.getStudentOwnLeaves(studentId, academicYearId);
         return success(res, leaves, 'Leave history fetched successfully');
     } catch (err) {
         next(err);

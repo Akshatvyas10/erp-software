@@ -1,10 +1,11 @@
 import db from '../models/index.js';
 import logger from '../utils/logger.js';
 import { Op } from 'sequelize';
+import { sendStudentAbsenceAlertEmail } from '../services/email.service.js';
 
 import { isSaturday, isSunday, parseISO } from 'date-fns';
 
-const { StudentAttendance, Classroom, ClassroomSubject, Teacher, Student, CalendarEvent, EventType } = db;
+const { StudentAttendance, Classroom, ClassroomSubject, Teacher, Student, User, CalendarEvent, EventType } = db;
 
 export const getMyClassrooms = async (req, res) => {
     try {
@@ -166,6 +167,40 @@ export const bulkCreateAttendance = async (req, res) => {
 
         await StudentAttendance.bulkCreate(insertPayloads, { transaction: t });
         await t.commit();
+
+        // Dispatch absence alerts to parents asynchronously via BullMQ
+        const absentRecords = records.filter((r) => String(r.status).toLowerCase() === 'absent');
+        if (absentRecords.length > 0) {
+            const absentMap = new Map(absentRecords.map((r) => [r.studentId, r.remarks]));
+            const absentStudentIds = Array.from(absentMap.keys());
+            Promise.all([
+                Student.findAll({
+                    where: { id: { [Op.in]: absentStudentIds } },
+                    attributes: ['id', 'guardianEmail'],
+                    include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName'] }],
+                }),
+                Classroom.findByPk(classroomId, { attributes: ['name', 'section'] }),
+            ])
+                .then(([absentStudents, classroomObj]) => {
+                    const clsLabel = classroomObj
+                        ? `${classroomObj.name}${classroomObj.section ? ` - ${classroomObj.section}` : ''}`
+                        : 'Class';
+                    for (const stu of absentStudents) {
+                        if (!stu.guardianEmail) continue;
+                        const stuName = stu.account
+                            ? `${stu.account.firstName || ''} ${stu.account.lastName || ''}`.trim()
+                            : 'Student';
+                        sendStudentAbsenceAlertEmail({
+                            parentEmail: stu.guardianEmail,
+                            studentName: stuName || 'Student',
+                            classroomName: clsLabel,
+                            date,
+                            remarks: absentMap.get(stu.id) || '',
+                        }).catch((e) => logger.warn(`Absence alert queue failed for ${stu.id}: ${e.message}`));
+                    }
+                })
+                .catch((e) => logger.warn(`Failed loading absent student details for alerts: ${e.message}`));
+        }
 
         return res.json({ success: true, message: "Attendance saved successfully." });
     } catch (err) {

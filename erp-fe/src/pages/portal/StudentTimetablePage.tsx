@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Clock } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Clock, Printer } from "lucide-react";
 
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -36,7 +37,7 @@ export default function StudentTimetablePage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
                 <div>
                     <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-foreground">
                         Class Timetable
@@ -45,12 +46,26 @@ export default function StudentTimetablePage() {
                         Weekly subject period schedule and assigned teachers.
                     </p>
                 </div>
-                <Badge variant="outline" className="self-start sm:self-auto font-bold text-xs bg-card border-border">
-                    Academic Year 2026–2027
-                </Badge>
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <Badge variant="outline" className="font-bold text-xs bg-card border-border">
+                        Academic Year 2026–2027
+                    </Badge>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => window.print()}
+                        className="h-8 gap-1.5 rounded-xl text-xs font-semibold"
+                    >
+                        <Printer className="h-3.5 w-3.5" /> Print Timetable
+                    </Button>
+                </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div data-printable-document className="printable-sheet-container space-y-4">
+                <div className="hidden print:block border-b pb-2 mb-3">
+                    <h2 className="text-lg font-bold">Weekly Class Timetable — Academic Year 2026–2027</h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 print:grid-cols-2 gap-4">
                 {DAYS_OF_WEEK.map((day) => {
                     const daySlots = slotsByDay[day] || [];
                     return (
@@ -106,6 +121,7 @@ export default function StudentTimetablePage() {
                         </Card>
                     );
                 })}
+                </div>
             </div>
         </div>
     );

@@ -214,7 +214,7 @@ export function DepartmentsConfigSection() {
         queryFn: fetchCurrentAcademicYear,
         staleTime: 60_000,
     });
-    const academicYear = currentYear?.name || "2026-2027";
+    const academicYear = currentYear?.name || "";
     const [totalExams, setTotalExams] = useState<number>(3);
     const [selectedTestOptionId, setSelectedTestOptionId] = useState<string>("monthly_6");
 

@@ -1,9 +1,12 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
+import { useAuth } from "@/store/hooks";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Award, Printer } from "lucide-react";
+import { Award, Printer, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 interface ExamScoreItem {
     id: string;
@@ -21,7 +24,9 @@ interface ReportCardSchedule {
 }
 
 export default function StudentReportCardPage() {
-    const { data } = useQuery<{ schedules?: ReportCardSchedule[] }>({
+    const { user } = useAuth();
+    const [downloadingId, setDownloadingId] = useState<string | null>(null);
+    const { data } = useQuery<{ studentId?: string; schedules?: ReportCardSchedule[] }>({
         queryKey: ["portal", "student", "exam-results"],
         queryFn: async () => {
             const res = await api.get("/portal/student/exam-results");
@@ -30,6 +35,34 @@ export default function StudentReportCardPage() {
     });
 
     const schedules: ReportCardSchedule[] = data?.schedules || [];
+    const effectiveStudentId = data?.studentId || user?.studentProfile?.id;
+
+    const handleDownloadPdf = async (scheduleId: string, scheduleName: string) => {
+        if (!effectiveStudentId) {
+            toast.error("Student profile ID not found");
+            return;
+        }
+        setDownloadingId(scheduleId);
+        try {
+            const res = await api.get(`/exams/schedules/${scheduleId}/report-card/${effectiveStudentId}/pdf`, {
+                responseType: "blob",
+            });
+            const blob = new Blob([res.data], { type: "application/pdf" });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `ReportCard_${scheduleName.replace(/\s+/g, "_")}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+            toast.success("Report card PDF downloaded");
+        } catch {
+            toast.error("Failed to download report card PDF");
+        } finally {
+            setDownloadingId(null);
+        }
+    };
 
     const handlePrint = () => {
         window.print();
@@ -119,6 +152,22 @@ export default function StudentReportCardPage() {
                                             <p className="text-[9px] font-bold uppercase text-emerald-600">Percentage</p>
                                             <p className="text-base font-extrabold text-emerald-700">{percentage}%</p>
                                         </div>
+                                        {effectiveStudentId && (
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => handleDownloadPdf(sched.id, sched.name)}
+                                                disabled={downloadingId === sched.id}
+                                                className="h-9 gap-1.5 font-semibold print:hidden"
+                                            >
+                                                {downloadingId === sched.id ? (
+                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                ) : (
+                                                    <Download className="h-3.5 w-3.5" />
+                                                )}
+                                                Download PDF
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             </CardHeader>

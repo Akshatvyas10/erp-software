@@ -4,6 +4,7 @@ import { Op } from 'sequelize';
 import db from '../models/index.js';
 const { Teacher, User, Role, Department } = db;
 import { success, error } from '../utils/apiResponse.js';
+import { parsePagination } from '../utils/pagination.js';
 import logger from '../utils/logger.js';
 import { sendTeacherEnrollmentWelcomeEmail } from '../services/email.service.js';
 import { buildTeacherPhotoUrl } from '../middlewares/uploadMiddleware.js';
@@ -35,9 +36,7 @@ const teacherWithAccount = {
 /** GET /api/teachers */
 const listTeachers = async (req, res, next) => {
     try {
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(100, parseInt(req.query.limit) || 20);
-        const offset = (page - 1) * limit;
+        const { page, limit, offset } = parsePagination(req.query);
         const search = req.query.search || '';
         const dept = req.query.department || '';
         const status = req.query.status || '';

@@ -822,4 +822,133 @@ export class ClassroomService {
             return result;
         });
     }
+
+    static async deleteClassroom(classroomId) {
+        const classroom = await Classroom.findByPk(classroomId);
+        if (!classroom) {
+            const err = new Error('Classroom not found');
+            err.statusCode = 404;
+            throw err;
+        }
+        await classroom.destroy();
+    }
+
+    static async getRoster(classroomId, userRoles = []) {
+        const rolesLower = userRoles.map((r) => String(r).toLowerCase());
+        const isPrivileged = rolesLower.some((r) => ['admin', 'super_admin', 'principal'].includes(r));
+        const isStudent = !isPrivileged && rolesLower.includes('student');
+
+        const classroom = await Classroom.findByPk(classroomId, {
+            attributes: ['id', 'monitorMaleId', 'monitorFemaleId'],
+        });
+        if (!classroom) {
+            const err = new Error('Classroom not found');
+            err.statusCode = 404;
+            throw err;
+        }
+
+        if (isStudent) {
+            const enrollments = await ClassroomStudent.findAll({
+                where: { classroomId },
+                include: [{
+                    model: Student,
+                    as: 'student',
+                    attributes: ['id', 'gender'],
+                    include: [{ model: User, as: 'account', attributes: ['id', 'firstName', 'lastName'] }],
+                }],
+                order: [
+                    ['rollNumber', 'ASC'],
+                    [{ model: Student, as: 'student' }, { model: User, as: 'account' }, 'firstName', 'ASC'],
+                ],
+            });
+
+            const classmates = enrollments.map((e) => {
+                const isMonitor = Boolean(
+                    (classroom.monitorMaleId && classroom.monitorMaleId === e.studentId) ||
+                    (classroom.monitorFemaleId && classroom.monitorFemaleId === e.studentId)
+                );
+                const fullName = `${e.student?.account?.firstName || ''} ${e.student?.account?.lastName || ''}`.trim() || 'Classmate';
+                return {
+                    id: e.id,
+                    studentId: e.studentId,
+                    fullName,
+                    rollNumber: e.rollNumber || '-',
+                    gender: e.student?.gender || null,
+                    isMonitor,
+                };
+            });
+            return { classmates, enrollments: [] };
+        }
+
+        const enrollments = await ClassroomStudent.findAll({
+            where: { classroomId },
+            include: [{
+                model: Student,
+                as: 'student',
+                attributes: ['id', 'studentId', 'admissionNumber', 'grade', 'section', 'gender', 'status'],
+                include: [{ model: User, as: 'account', attributes: ['id', 'userId', 'firstName', 'lastName', 'email', 'isActive'] }],
+            }],
+            order: [[{ model: Student, as: 'student' }, { model: User, as: 'account' }, 'firstName', 'ASC']],
+        });
+        return { enrollments };
+    }
+
+    static async assignStudents(classroomId, studentIds) {
+        if (!Array.isArray(studentIds) || studentIds.length === 0) {
+            const err = new Error('studentIds array is required');
+            err.statusCode = 422;
+            throw err;
+        }
+        const classroom = await Classroom.findByPk(classroomId);
+        if (!classroom) {
+            const err = new Error('Classroom not found');
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const existingEnrollments = await ClassroomStudent.findAll({
+            where: { studentId: { [Op.in]: studentIds } },
+            include: [{ model: Classroom, as: 'classroom', where: { academicYear: classroom.academicYear } }],
+        });
+        const conflicts = existingEnrollments.filter((e) => e.classroomId !== classroom.id);
+        if (conflicts.length > 0) {
+            const err = new Error('One or more selected students are already enrolled in a different classroom for this academic year.');
+            err.statusCode = 422;
+            throw err;
+        }
+
+        const currentCount = await ClassroomStudent.count({ where: { classroomId: classroom.id } });
+        const existingInThisClass = existingEnrollments.filter((e) => e.classroomId === classroom.id).map((e) => e.studentId);
+        const newStudentIds = studentIds.filter((id) => !existingInThisClass.includes(id));
+
+        if (currentCount + newStudentIds.length > classroom.maxCapacity) {
+            const err = new Error(`Cannot assign students. Max capacity is ${classroom.maxCapacity}, currently enrolled: ${currentCount}, adding: ${newStudentIds.length}.`);
+            err.statusCode = 422;
+            throw err;
+        }
+
+        const rows = studentIds.map((sid) => ({ classroomId: classroom.id, studentId: sid }));
+        const created = await ClassroomStudent.bulkCreate(rows, { ignoreDuplicates: true });
+        return created.length;
+    }
+
+    static async removeStudent(classroomId, studentId) {
+        const deleted = await ClassroomStudent.destroy({ where: { classroomId, studentId } });
+        if (!deleted) {
+            const err = new Error('Enrollment not found');
+            err.statusCode = 404;
+            throw err;
+        }
+    }
+
+    static async getSubjects(classroomId) {
+        return ClassroomSubject.findAll({
+            where: { classroomId },
+            include: [
+                { model: Teacher, as: 'teacher', attributes: ['id', 'teacherId'], include: [teacherAccount()] },
+                { model: Subject, as: 'subject' },
+                { model: Timetable, as: 'schedule', order: [['dayOfWeek', 'ASC'], ['startTime', 'ASC']] },
+            ],
+        });
+    }
 }

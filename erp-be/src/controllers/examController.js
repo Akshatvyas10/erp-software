@@ -1,12 +1,28 @@
 'use strict';
+import fs from 'fs';
+import path from 'path';
 import { z } from 'zod';
 import { Op } from 'sequelize';
 import db from '../models/index.js';
 import { success, error } from '../utils/apiResponse.js';
 import logger from '../utils/logger.js';
 import { ExamScheduleAutomationService } from '../services/examScheduleAutomationService.js';
+import { recordAuditLog } from '../services/audit.service.js';
+import { generateReportCardPdfStream } from '../utils/reportCardPdf.js';
+import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
+import { assertStudentOwnership } from '../utils/studentOwnership.js';
+import { computeGradeAndStatus, DEFAULT_GRADE_SCALE } from '../utils/gradeScale.js';
+import {
+    getActiveGradeScale,
+    updateGradeScaleConfig,
+    upsertExamResultsService,
+    importExamResultsCsvService,
+    publishExamResultsService,
+    getScheduleMatrixService,
+    getReportCardPdfDataService,
+} from '../services/exam.service.js';
 
-const { ExamSchedule, Exam, ExamResult, Subject, Student, User, CalendarEvent, Classroom, ClassroomSubject, sequelize } = db;
+const { ExamSchedule, Exam, ExamResult, Subject, Student, User, CalendarEvent, Classroom, ClassroomSubject, SchoolConfig, sequelize } = db;
 
 const studentAccount = {
     model: User, as: 'account',
@@ -151,7 +167,16 @@ export const listExams = async (req, res, next) => {
         const exams = await Exam.findAll({
             where,
             include: [
-                { model: Subject, as: 'subject', attributes: ['id', 'name', 'code'] }
+                { model: Subject, as: 'subject', attributes: ['id', 'name', 'code'] },
+                ...(req.academicYearId
+                    ? [{
+                        model: Classroom,
+                        as: 'classroom',
+                        attributes: [],
+                        where: { academicYearId: req.academicYearId },
+                        required: true,
+                    }]
+                    : []),
             ],
             order: [['date', 'DESC'], ['id', 'DESC']]
         });
@@ -286,154 +311,30 @@ export const getResults = async (req, res, next) => {
 
 // ── POST /api/exams/:id/results ───────────────────────────────────────────────
 export const upsertResults = async (req, res, next) => {
-    const t = await sequelize.transaction();
     try {
-        const exam = await Exam.findByPk(req.params.id);
-        if (!exam) {
-            await t.rollback();
-            return error(res, 'Exam not found', 404);
-        }
-
-        if (exam.status === 'PUBLISHED') {
-            await t.rollback();
-            return error(res, 'Cannot edit marks for a published exam.', 403);
-        }
-
-        const classroom = await Classroom.findByPk(exam.classroomId);
-        const subject = await ClassroomSubject.findOne({ where: { subjectId: exam.subjectId, classroomId: exam.classroomId } });
-        
-        const isStandardTeacher = req.userRoles && req.userRoles.some(r => r.toLowerCase() === 'teacher') && !req.userRoles.some(r => ['admin', 'super_admin'].includes(r.toLowerCase()));
-        if (isStandardTeacher) {
-            if (classroom.classTeacherId !== req.user.teacherId && (!subject || subject.teacherId !== req.user.teacherId)) {
-                await t.rollback();
-                return error(res, 'Forbidden: Only the Class Teacher or Subject Teacher can enter marks for this exam', 403);
-            }
-        }
-
-        const { results } = req.body; // Array of { studentId, marksObtained, isAbsent, remarks }
-        if (!Array.isArray(results)) {
-            await t.rollback();
-            return error(res, 'results must be an array', 400);
-        }
-
-        // Validate max marks before processing
-        for (const r of results) {
-            const isAbsent = r.isAbsent === true;
-            let marksObtained = isAbsent ? 0 : parseFloat(r.marksObtained);
-            if (!isNaN(marksObtained) && marksObtained !== null && marksObtained > exam.maxMarks) {
-                await t.rollback();
-                return error(res, `Marks entered (${marksObtained}) cannot exceed max marks (${exam.maxMarks}).`, 400);
-            }
-        }
-
-        const upsertPromises = results.map(async r => {
-            const isAbsent = r.isAbsent === true;
-            let marksObtained = isAbsent ? 0 : parseFloat(r.marksObtained);
-            if (isNaN(marksObtained)) marksObtained = null;
-            
-            let percentage = null;
-            let grade = null;
-            let status = null;
-
-            if (marksObtained !== null && exam.maxMarks > 0) {
-                percentage = parseFloat(((marksObtained / exam.maxMarks) * 100).toFixed(2));
-                
-                // Pass/Fail Logic (33% threshold)
-                status = percentage >= 33 ? 'PASSED' : 'FAILED';
-                
-                // Grade Mapping
-                if (percentage >= 90) grade = 'A+';
-                else if (percentage >= 80) grade = 'A';
-                else if (percentage >= 70) grade = 'B';
-                else if (percentage >= 60) grade = 'C';
-                else if (percentage >= 33) grade = 'D';
-                else grade = 'F';
-            }
-
-            if (isAbsent) {
-                status = 'FAILED';
-                grade = 'F';
-            }
-
-            const payload = {
-                marksObtained,
-                isAbsent,
-                percentage,
-                grade,
-                status,
-                remarks: r.remarks || null
-            };
-
-            const existing = await ExamResult.findOne({
-                where: { examId: exam.id, studentId: r.studentId },
-                transaction: t
-            });
-
-            if (existing) {
-                return existing.update(payload, { transaction: t });
-            } else {
-                return ExamResult.create({
-                    examId: exam.id,
-                    studentId: r.studentId,
-                    ...payload
-                }, { transaction: t });
-            }
+        await upsertExamResultsService({
+            req,
+            examId: req.params.id,
+            results: req.body.results,
         });
-
-        await Promise.all(upsertPromises);
-        
-        // Auto-update exam status to DRAFT if it was SCHEDULED
-        if (exam.status === 'SCHEDULED') {
-            await exam.update({ status: 'DRAFT' }, { transaction: t });
-        }
-
-        await t.commit();
-
         return success(res, null, 'Results saved successfully');
     } catch (err) {
-        await t.rollback();
+        if (err.statusCode) return error(res, err.message, err.statusCode);
         next(err);
     }
 };
 
 // ── POST /api/exams/:id/publish ───────────────────────────────────────────────
 export const publishResults = async (req, res, next) => {
-    const t = await sequelize.transaction();
     try {
-        const exam = await Exam.findByPk(req.params.id);
-        if (!exam) {
-            await t.rollback();
-            return error(res, 'Exam not found', 404);
-        }
-
-        if (exam.status === 'PUBLISHED') {
-            await t.rollback();
-            return error(res, 'Exam is already published', 400);
-        }
-
-        const classroom = await Classroom.findByPk(exam.classroomId);
-        
-        const isStandardTeacher = req.userRoles && req.userRoles.some(r => r.toLowerCase() === 'teacher') && !req.userRoles.some(r => ['admin', 'super_admin'].includes(r.toLowerCase()));
-        if (isStandardTeacher) {
-            // Only Class teacher can publish results for the whole class, subject teacher shouldn't publish directly
-            if (classroom.classTeacherId !== req.user.teacherId) {
-                await t.rollback();
-                return error(res, 'Forbidden: Only the Class Teacher or Admin can publish results', 403);
-            }
-        }
-
-        await exam.update({ status: 'PUBLISHED' }, { transaction: t });
-        await t.commit();
-
-        // Trigger notifications
+        const exam = await publishExamResultsService({ req, examId: req.params.id });
         const { notifyUsers } = req.body;
         if (notifyUsers !== false) {
             logger.info(`[Notification] Results published for Exam ID: ${exam.id}. Notifying students and parents...`);
         }
-
         return success(res, { exam }, 'Results published successfully');
     } catch (err) {
-        await t.rollback();
+        if (err.statusCode) return error(res, err.message, err.statusCode);
         next(err);
     }
 };
@@ -441,52 +342,68 @@ export const publishResults = async (req, res, next) => {
 // ── GET /api/exams/schedules/:id/results-matrix ────────────────────────────────
 export const getScheduleMatrix = async (req, res, next) => {
     try {
-        const schedule = await ExamSchedule.findByPk(req.params.id, {
-            include: [{
-                model: Exam,
-                as: 'exams',
-                attributes: ['id', 'subjectId', 'date', 'maxMarks', 'status'],
-            }]
+        const data = await getScheduleMatrixService({
+            scheduleId: req.params.id,
+            user: req.user,
+            userRoles: req.userRoles,
         });
+        return success(res, data);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
 
-        if (!schedule) return error(res, 'Exam schedule not found', 404);
-
-        const rolesLower = (req.userRoles || []).map(r => String(r).toLowerCase());
-        const isPrivileged = rolesLower.some(r => ['admin', 'super_admin', 'principal'].includes(r));
-        const isStudent = !isPrivileged && rolesLower.includes('student');
-
-        let exams = schedule.exams || [];
-        if (isStudent) {
-            exams = exams.filter(e => e.status === 'PUBLISHED');
-        }
-
-        const examIds = exams.map(e => e.id);
-        if (examIds.length === 0) {
-            return success(res, { matrix: {}, results: [] });
-        }
-
-        const whereClause = { examId: { [Op.in]: examIds } };
-        if (isStudent) {
-            whereClause.studentId = req.user.studentId;
-        }
-
-        const results = await ExamResult.findAll({
-            where: whereClause,
-            include: [{
-                model: Student,
-                as: 'student',
-                attributes: ['id', 'studentId', 'grade', 'section'],
-                include: [studentAccount]
-            }]
+// ── GET /api/exams/schedules/:scheduleId/report-card/:studentId/pdf ───────────
+export const downloadReportCardPdf = async (req, res, next) => {
+    try {
+        const { scheduleId, studentId } = req.params;
+        const pdfData = await getReportCardPdfDataService({
+            scheduleId,
+            studentId,
+            user: req.user,
+            userRoles: req.userRoles,
         });
+        const doc = generateReportCardPdfStream(pdfData);
+        const safeFileName = `ReportCard_${pdfData.student.admissionNumber || studentId}.pdf`;
+        return streamPdfResponse(req, res, doc, safeFileName);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
 
-        // Construct studentId -> examId -> Result dictionary
-        const matrix = {};
-        results.forEach(r => {
-            if (!matrix[r.studentId]) matrix[r.studentId] = {};
-            matrix[r.studentId][r.examId] = r;
+// ── GET /api/exams/grade-scale ───────────────────────────────────────────────
+export const getGradeScale = async (req, res, next) => {
+    try {
+        const gradeScale = await getActiveGradeScale();
+        return success(res, { gradeScale });
+    } catch (err) {
+        next(err);
+    }
+};
+
+// ── PUT /api/exams/grade-scale ───────────────────────────────────────────────
+export const updateGradeScale = async (req, res, next) => {
+    try {
+        const gradeScale = await updateGradeScaleConfig({ req, gradeScale: req.body.gradeScale });
+        return success(res, { gradeScale }, 'Grade scale updated successfully');
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
+
+// ── POST /api/exams/:id/results/import ───────────────────────────────────────
+export const importExamResultsCsv = async (req, res, next) => {
+    try {
+        const { imported, skipped } = await importExamResultsCsvService({
+            examId: req.params.id,
+            rows: req.body.rows || [],
         });
-
-        return success(res, { matrix, results });
-    } catch (err) { next(err); }
+        return success(res, { imported, skipped }, `Imported ${imported} result(s)`);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };

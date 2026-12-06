@@ -34,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
     { label: "Users", to: "/dashboard/users", icon: Users, resource: "users", action: "read" },
     { label: "Students", to: "/dashboard/students", icon: GraduationCap, resource: "students", action: "read" },
     { label: "Teachers", to: "/dashboard/teachers", icon: BookOpen, resource: "teachers", action: "read" },
+    { label: "Staff Attendance", to: "/dashboard/attendance", icon: CalendarCheck, resource: "teachers", action: "read" },
     { label: "Departments", to: "/dashboard/departments", icon: Building2, resource: "departments", action: "read" },
     { label: "Classrooms", to: "/dashboard/classrooms", icon: LayoutGrid, resource: "classrooms", action: "read" },
     { label: "Staff Leaves", to: "/dashboard/leaves", icon: CalendarCheck, resource: "teacher_leaves", action: "read" },

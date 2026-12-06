@@ -29,6 +29,11 @@ const createYearBody = z.object({
     sourceAcademicYearId: z.string().uuid().optional().nullable(),
 });
 
+const deleteYearBody = z.object({
+    password: z.string().min(1, 'Password is required to delete an academic session'),
+    confirmFinancialDeletion: z.boolean().optional(),
+});
+
 // Everyone authenticated can view academic years / current year
 router.get('/', authenticate, academicYearController.getAllYears);
 router.get('/current', authenticate, academicYearController.getCurrentYear);
@@ -39,14 +44,6 @@ router.post(
     requireRole('admin', 'super_admin'),
     validateZod({ body: createYearBody }),
     academicYearController.createYear
-);
-
-router.delete(
-    '/:id',
-    authenticate,
-    requireRole('super_admin'),
-    validateZod({ params: idParam }),
-    academicYearController.deleteYear
 );
 
 // Management routes require admin role
@@ -78,7 +75,7 @@ router.delete(
     '/:id',
     authenticate,
     requireRole('admin', 'super_admin'),
-    validateZod({ params: idParam }),
+    validateZod({ params: idParam, body: deleteYearBody }),
     academicYearController.deleteYear
 );
 

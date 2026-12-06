@@ -1,6 +1,7 @@
 'use strict';
 
 import db from '../models/index.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 const {
     TeacherLeaveRequest,
     TeacherLeaveBalance,
@@ -13,6 +14,7 @@ const {
 import { Op } from 'sequelize';
 import { success, error } from '../utils/apiResponse.js';
 import * as leaveService from '../services/leave.service.js';
+import { resolveSessionId } from '../middlewares/sessionContext.js';
 import { calculateEffectiveLeaveDays } from '../services/leavePolicy.service.js';
 
 // Helper to look up teacher record for current user
@@ -32,7 +34,7 @@ export const getMyBalances = async (req, res, next) => {
             return success(res, { balances: [] });
         }
 
-        const balances = await leaveService.getTeacherLeaveBalances(teacher.id, req.query.academicYearId);
+        const balances = await leaveService.getTeacherLeaveBalances(teacher.id, resolveSessionId(req));
         return success(res, { balances });
     } catch (err) { next(err); }
 };
@@ -43,7 +45,7 @@ export const getMyBalances = async (req, res, next) => {
  */
 export const getTeacherBalances = async (req, res, next) => {
     try {
-        const balances = await leaveService.getTeacherLeaveBalances(req.params.teacherId, req.query.academicYearId);
+        const balances = await leaveService.getTeacherLeaveBalances(req.params.teacherId, resolveSessionId(req));
         return success(res, { balances });
     } catch (err) { next(err); }
 };
@@ -93,7 +95,7 @@ export const applyLeave = async (req, res, next) => {
             toDate: req.body.toDate,
             reason: req.body.reason,
             attachmentUrl: req.body.attachmentUrl || null,
-            academicYearId: req.body.academicYearId || null,
+            academicYearId: req.academicYearId || req.body.academicYearId || null,
         });
 
         return success(res, { request }, 'Leave application submitted successfully', 201);
@@ -106,8 +108,7 @@ export const applyLeave = async (req, res, next) => {
  */
 export const getMyRequests = async (req, res, next) => {
     try {
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(100, parseInt(req.query.limit) || 20);
+        const { page, limit, offset } = parsePagination(req.query);
 
         const teacher = await getTeacherForUser(req.user.id);
         if (!teacher) {
@@ -118,9 +119,11 @@ export const getMyRequests = async (req, res, next) => {
             });
         }
 
-        const offset = (page - 1) * limit;
-
         const where = { teacherId: teacher.id };
+        const sessionId = resolveSessionId(req);
+        if (sessionId) {
+            where.academicYearId = sessionId;
+        }
         if (req.query.status && req.query.status !== 'all') {
             where.status = req.query.status;
         }
@@ -138,7 +141,7 @@ export const getMyRequests = async (req, res, next) => {
 
         return success(res, {
             requests: rows,
-            pagination: { total: count, page, limit, pages: Math.ceil(count / limit) },
+            pagination: buildPaginationMeta(count, page, limit),
         });
     } catch (err) { next(err); }
 };
@@ -151,9 +154,7 @@ export const getMyRequests = async (req, res, next) => {
  */
 export const listLeaveRequests = async (req, res, next) => {
     try {
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(100, parseInt(req.query.limit) || 20);
-        const offset = (page - 1) * limit;
+        const { page, limit, offset } = parsePagination(req.query);
 
         const where = {};
         if (req.query.status && req.query.status !== 'all') {
@@ -161,6 +162,10 @@ export const listLeaveRequests = async (req, res, next) => {
         }
         if (req.query.leaveTypeId && req.query.leaveTypeId !== 'all') {
             where.leaveTypeId = req.query.leaveTypeId;
+        }
+        const sessionId = resolveSessionId(req);
+        if (sessionId) {
+            where.academicYearId = sessionId;
         }
         if (req.query.teacherId) {
             where.teacherId = req.query.teacherId;
@@ -219,7 +224,7 @@ export const listLeaveRequests = async (req, res, next) => {
 
         return success(res, {
             requests: rows,
-            pagination: { total: count, page, limit, pages: Math.ceil(count / limit) },
+            pagination: buildPaginationMeta(count, page, limit),
         });
     } catch (err) { next(err); }
 };
@@ -278,7 +283,7 @@ export const cancelLeave = async (req, res, next) => {
  */
 export const getActiveLeaveRule = async (req, res, next) => {
     try {
-        const year = await leaveService.getOrResolveAcademicYear(req.query.academicYearId);
+        const year = await leaveService.getOrResolveAcademicYear(resolveSessionId(req));
         const rule = await db.LeaveRule.findOne({
             where: { academicYearId: year.id, isActive: true },
             include: [
@@ -300,8 +305,9 @@ export const getActiveLeaveRule = async (req, res, next) => {
 export const listLeaveRules = async (req, res, next) => {
     try {
         const where = {};
-        if (req.query.academicYearId) {
-            where.academicYearId = req.query.academicYearId;
+        const sessionId = resolveSessionId(req);
+        if (sessionId) {
+            where.academicYearId = sessionId;
         }
 
         const rules = await db.LeaveRule.findAll({

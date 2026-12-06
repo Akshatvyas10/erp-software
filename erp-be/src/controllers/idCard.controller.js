@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import * as idCardService from '../services/idCard.service.js';
 import { success, error } from '../utils/apiResponse.js';
+import { parsePagination } from '../utils/pagination.js';
 import db from '../models/index.js';
 const { Classroom } = db;
 
@@ -124,8 +125,8 @@ export const downloadMyIdCardPdf = async (req, res, next) => {
  */
 export const getIssuanceAuditLogs = async (req, res, next) => {
     try {
-        const { documentType, limit = 50, page = 1 } = req.query;
-        const offset = (Number(page) - 1) * Number(limit);
+        const { documentType } = req.query;
+        const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
 
         const where = {};
         if (documentType) where.documentType = documentType;

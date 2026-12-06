@@ -14,9 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useNavigate } from "react-router-dom";
 import PermissionGate from "@/components/auth/PermissionGate";
 import HomeworkFormDialog from "@/components/homework/HomeworkFormDialog";
+import { useSessionMode } from "@/hooks/useSessionMode";
 
 export default function HomeworkPage() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const navigate = useNavigate();
 
     const [search, setSearch] = useState("");
@@ -83,6 +85,7 @@ export default function HomeworkPage() {
                     </div>
 
                     <div className="flex items-center w-full md:w-auto">
+                        {!isReadOnly && (
                         <PermissionGate resource="homework" action="create">
                             <Button
                                 variant="secondary"
@@ -92,6 +95,7 @@ export default function HomeworkPage() {
                                 <Plus className="h-5 w-5 stroke-[2.5]" /> Assign New Homework
                             </Button>
                         </PermissionGate>
+                        )}
                     </div>
                 </div>
             </div>

@@ -4,9 +4,10 @@ import {
     Fingerprint, Bus, BadgeDollarSign, Droplets, AlertTriangle,
     BookOpen, Users, CalendarDays, Hash, School, Loader2,
     ShieldCheck, HeartPulse, Check, X, Clock, Minus, ChevronLeft, ChevronRight, Palmtree,
-    History, Award, ArrowUpRight, CheckCircle2, TrendingUp, Filter, FileText, Sparkles
+    History, Award, ArrowUpRight, CheckCircle2, TrendingUp, Filter, FileText, Sparkles, Download
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -751,6 +752,31 @@ export default function StudentDetailsPage() {
     const { can } = usePermissions();
 
     const [editOpen, setEditOpen] = useState(false);
+    const [downloadingTc, setDownloadingTc] = useState(false);
+
+    const handleDownloadTc = async () => {
+        if (!id) return;
+        setDownloadingTc(true);
+        try {
+            const res = await api.get(`/students/${id}/transfer-certificate/pdf`, {
+                responseType: "blob",
+            });
+            const blob = new Blob([res.data], { type: "application/pdf" });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Transfer_Certificate_${student?.admissionNumber || id}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+            toast.success("Transfer Certificate downloaded");
+        } catch {
+            toast.error("Failed to download Transfer Certificate");
+        } finally {
+            setDownloadingTc(false);
+        }
+    };
 
     const { data: student, isLoading, error: fetchError } = useQuery<Student>({
         queryKey: ["student", id],
@@ -901,17 +927,28 @@ export default function StudentDetailsPage() {
                             </div>
                         </div>
 
-                        {/* ── Edit button ── */}
-                        {can("students", "update") && (
+                        {/* ── Action buttons ── */}
+                        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0 sm:self-start">
                             <Button
-                                onClick={() => setEditOpen(true)}
-                                className="gap-2 h-10 px-5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold shadow-md
-                                           w-full sm:w-auto shrink-0 sm:self-start hover:scale-[1.02] active:scale-[0.98] transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                variant="outline"
+                                onClick={handleDownloadTc}
+                                disabled={downloadingTc}
+                                className="gap-2 h-10 px-4 rounded-xl font-semibold"
                             >
-                                <Pencil className="h-4 w-4" />
-                                Edit Profile
+                                {downloadingTc ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                                Download TC
                             </Button>
-                        )}
+                            {can("students", "update") && (
+                                <Button
+                                    onClick={() => setEditOpen(true)}
+                                    className="gap-2 h-10 px-5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold shadow-md
+                                               w-full sm:w-auto hover:scale-[1.02] active:scale-[0.98] transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                >
+                                    <Pencil className="h-4 w-4" />
+                                    Edit Profile
+                                </Button>
+                            )}
+                        </div>
                     </div>
                 </CardContent>
             </Card>

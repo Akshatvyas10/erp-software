@@ -63,6 +63,7 @@ import { Book, BookIssue } from './Library.js';
 import StudentProfileCorrectionRequest from './StudentProfileCorrectionRequest.js';
 import AdmissionLink from './AdmissionLink.js';
 import StudentConcession from './StudentConcession.js';
+import SystemAuditLog from './SystemAuditLog.js';
 
 const PermissionAuditLog = PermissionAuditLogInit(sequelize);
 
@@ -489,6 +490,7 @@ const db = {
     StudentProfileCorrectionRequest,
     AdmissionLink,
     StudentConcession,
+    SystemAuditLog,
 };
 
 export default db;
@@ -560,4 +562,5 @@ export {
     StudentProfileCorrectionRequest,
     AdmissionLink,
     StudentConcession,
+    SystemAuditLog,
 };

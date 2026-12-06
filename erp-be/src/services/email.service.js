@@ -14,31 +14,51 @@ const createTransporter = async () => {
     const config = await SchoolConfig.findOne();
     const smtp = config?.smtpSettings;
 
-    if (!smtp || !smtp.isConfigured || !smtp.host || !smtp.username) {
+    if (smtp && smtp.isConfigured && smtp.host && smtp.username) {
+        const decryptedPassword = decrypt(smtp.password);
+        if (!decryptedPassword) {
+            throw new Error('Failed to decrypt SMTP password. Please re-enter credentials in School Configuration.');
+        }
+
+        const isSecure = smtp.encryption === 'SSL' || Number(smtp.port) === 465;
+        return {
+            transporter: nodemailer.createTransport({
+                host: smtp.host,
+                port: Number(smtp.port),
+                secure: isSecure,
+                auth: {
+                    user: smtp.username,
+                    pass: decryptedPassword,
+                },
+                tls: {
+                    rejectUnauthorized: smtp.encryption !== 'NONE',
+                },
+            }),
+            from: `"${smtp.fromName || config.schoolName || 'ERP System'}" <${smtp.fromEmail || smtp.username}>`,
+            replyTo: smtp.replyTo || smtp.fromEmail || smtp.username,
+        };
+    }
+
+    // Fallback to environment SMTP credentials when DB SMTP is not yet configured
+    const envHost = process.env.SMTP_HOST;
+    const envUser = process.env.SMTP_USER;
+    const envPass = process.env.SMTP_PASSWORD || process.env.SMTP_PASS;
+    const envPort = Number(process.env.SMTP_PORT || 587);
+
+    if (!envHost || !envUser || !envPass) {
         throw new Error('Email server is not configured. Please configure SMTP in School Configuration.');
     }
 
-    const decryptedPassword = decrypt(smtp.password);
-    if (!decryptedPassword) {
-        throw new Error('Failed to decrypt SMTP password. Please re-enter credentials in School Configuration.');
-    }
-
-    const isSecure = smtp.encryption === 'SSL' || Number(smtp.port) === 465;
+    logger.warn('[Email] Using .env SMTP fallback because DB SMTP is not configured in School Configuration.');
     return {
         transporter: nodemailer.createTransport({
-            host: smtp.host,
-            port: Number(smtp.port),
-            secure: isSecure,
-            auth: {
-                user: smtp.username,
-                pass: decryptedPassword,
-            },
-            tls: {
-                rejectUnauthorized: smtp.encryption !== 'NONE',
-            },
+            host: envHost,
+            port: envPort,
+            secure: envPort === 465,
+            auth: { user: envUser, pass: envPass },
         }),
-        from: `"${smtp.fromName || config.schoolName || 'ERP System'}" <${smtp.fromEmail || smtp.username}>`,
-        replyTo: smtp.replyTo || smtp.fromEmail || smtp.username,
+        from: `"${config?.schoolName || 'ERP System'}" <${process.env.SMTP_FROM || envUser}>`,
+        replyTo: process.env.SMTP_FROM || envUser,
     };
 };
 
@@ -70,7 +90,7 @@ const getSchoolContext = async () => {
  * @param {string} subject - Email subject
  * @param {string} html - HTML body content
  */
-export const sendEmail = async (to, subject, html) => {
+export const sendEmail = async (to, subject, html, attachments = []) => {
     try {
         const { transporter, from, replyTo } = await createTransporter();
 
@@ -80,6 +100,7 @@ export const sendEmail = async (to, subject, html) => {
             replyTo,
             subject,
             html,
+            ...(attachments && attachments.length > 0 ? { attachments } : {}),
         });
 
         logger.info(`[Email Service] Email sent to ${to}: ${info.messageId}`);
@@ -112,6 +133,9 @@ export const emailProcessors = {
     PERMISSION_UPDATED: async (p) => sendPermissionUpdatedDirect(p.email, p.userName, p.assignedRoles),
     SYSTEM_NOTIFICATION: async (p) => sendSystemNotificationDirect(p.email, p.userName, p.title, p.bodyText, p.actionUrl),
     FEE_REMINDER: async (p) => sendFeeReminderDirect(p),
+    STUDENT_ABSENCE_ALERT: async (p) => sendStudentAbsenceAlertDirect(p),
+    HOMEWORK_ASSIGNED: async (p) => sendHomeworkAssignedDirect(p),
+    SALARY_SLIP_EMAIL: async (p) => sendSalarySlipEmailDirect(p),
     RAW_EMAIL: async (p) => sendRawEmailDirect(p.to, p.subject, p.html, p.text),
 };
 
@@ -1000,4 +1024,92 @@ export const sendFeeReminderDirect = async ({
  */
 export const sendRawEmailDirect = async (to, subject, html, text = '') => {
     return sendEmail(to, subject, html);
+};
+
+/**
+ * 17. Student Absence Alert to Parents
+ */
+export const sendStudentAbsenceAlertDirect = async ({ parentEmail, studentName, classroomName, date, remarks }) => {
+    const ctx = await getSchoolContext();
+    const subject = `Attendance Alert: ${studentName} marked Absent on ${date}`;
+    const contentHtml = `
+      <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">Absence Notification</h2>
+      <p style="margin: 0 0 16px 0; color: #334155; font-size: 15px; line-height: 1.6;">
+        Dear Parent/Guardian,<br/>
+        This is to inform you that <strong>${studentName}</strong> (${classroomName || 'Class'}) was marked <strong>ABSENT</strong> on <strong>${date}</strong>.
+      </p>
+      ${remarks ? `<p style="margin: 0 0 16px 0; color: #475569; font-size: 14px;"><strong>Remarks:</strong> ${remarks}</p>` : ''}
+      <p style="margin: 0; color: #64748B; font-size: 13px;">If this absence was planned or you have questions, please submit a leave request or contact the school office.</p>
+    `;
+    const html = getEmailWrapper(ctx.schoolName, '#DC2626', contentHtml, ctx);
+    return sendEmail(parentEmail, subject, html);
+};
+
+export const sendStudentAbsenceAlertEmail = async (params) => {
+    return enqueueEmailJob('STUDENT_ABSENCE_ALERT', params, sendStudentAbsenceAlertDirect);
+};
+
+/**
+ * 18. Homework Assignment Notification
+ */
+export const sendHomeworkAssignedDirect = async ({ recipientEmail, studentName, title, subjectName, dueDate, classroomName }) => {
+    const ctx = await getSchoolContext();
+    const subject = `New Homework Assigned: ${title} (${subjectName || 'Class'})`;
+    const contentHtml = `
+      <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">New Homework Assigned</h2>
+      <p style="margin: 0 0 16px 0; color: #334155; font-size: 15px; line-height: 1.6;">
+        Hello ${studentName || 'Student'},<br/>
+        A new homework assignment has been published for <strong>${classroomName || 'your class'}</strong>.
+      </p>
+      <div style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px; margin-bottom: 16px;">
+        <p style="margin: 0 0 6px 0; font-size: 14px; color: #0F172A;"><strong>Title:</strong> ${title}</p>
+        <p style="margin: 0 0 6px 0; font-size: 14px; color: #334155;"><strong>Subject:</strong> ${subjectName || 'General'}</p>
+        <p style="margin: 0; font-size: 14px; color: #B91C1C;"><strong>Due Date:</strong> ${dueDate || 'Check portal'}</p>
+      </div>
+      <p style="margin: 0; color: #64748B; font-size: 13px;">Log in to the Student Portal to view instructions and submit your work.</p>
+    `;
+    const html = getEmailWrapper(ctx.schoolName, '#2563EB', contentHtml, ctx);
+    return sendEmail(recipientEmail, subject, html);
+};
+
+export const sendHomeworkAssignedEmail = async (params) => {
+    return enqueueEmailJob('HOMEWORK_ASSIGNED', params, sendHomeworkAssignedDirect);
+};
+
+/**
+ * 19. Teacher Salary Slip PDF Email
+ */
+export const sendSalarySlipEmailDirect = async ({
+    teacherEmail,
+    teacherName,
+    month,
+    year,
+    netSalary,
+    grossSalary,
+    totalDeductions,
+    pdfBase64,
+}) => {
+    const ctx = await getSchoolContext();
+    const subject = `Salary Slip for ${month}/${year} — ${ctx.schoolName}`;
+    const contentHtml = `
+      <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">Monthly Salary Slip</h2>
+      <p style="margin: 0 0 16px 0; color: #334155; font-size: 15px; line-height: 1.6;">
+        Dear <strong>${teacherName}</strong>,<br/>
+        Please find attached your official salary slip for <strong>${month}/${year}</strong>.
+      </p>
+      <div style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px; margin-bottom: 16px;">
+        <p style="margin: 0 0 6px 0; font-size: 14px;"><strong>Gross Salary:</strong> Rs. ${Number(grossSalary || 0).toFixed(2)}</p>
+        <p style="margin: 0 0 6px 0; font-size: 14px;"><strong>Total Deductions:</strong> Rs. ${Number(totalDeductions || 0).toFixed(2)}</p>
+        <p style="margin: 0; font-size: 15px; color: #059669;"><strong>Net Payable:</strong> Rs. ${Number(netSalary || 0).toFixed(2)}</p>
+      </div>
+    `;
+    const html = getEmailWrapper(ctx.schoolName, '#059669', contentHtml, ctx);
+    const attachments = pdfBase64
+        ? [{ filename: `SalarySlip_${month}_${year}.pdf`, content: Buffer.from(pdfBase64, 'base64'), contentType: 'application/pdf' }]
+        : [];
+    return sendEmail(teacherEmail, subject, html, attachments);
+};
+
+export const sendSalarySlipEmail = async (params) => {
+    return enqueueEmailJob('SALARY_SLIP_EMAIL', params, sendSalarySlipEmailDirect);
 };

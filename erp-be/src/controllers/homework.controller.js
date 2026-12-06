@@ -3,6 +3,7 @@ import { z } from 'zod';
 import db from '../models/index.js';
 import logger from '../utils/logger.js';
 import { success, error } from '../utils/apiResponse.js';
+import { sendHomeworkAssignedEmail } from '../services/email.service.js';
 
 const { Homework, HomeworkSubmission, ClassroomStudent, ClassroomSubject, Student, Teacher, Subject, Classroom, User, ClassroomRemark, sequelize } = db;
 
@@ -248,6 +249,48 @@ export const createHomework = async (req, res) => {
         }
 
         await t.commit();
+
+        // Dispatch homework assignment emails via BullMQ when published
+        if (payload.status === 'PUBLISHED') {
+            Promise.all([
+                ClassroomStudent.findAll({
+                    where: { classroomId: targetClassId },
+                    include: [{
+                        model: Student,
+                        as: 'student',
+                        attributes: ['id', 'guardianEmail'],
+                        include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName', 'email'] }],
+                    }],
+                }),
+                Classroom.findByPk(targetClassId, { attributes: ['name', 'section'] }),
+                Subject.findByPk(payload.subjectId, { attributes: ['name'] }),
+            ])
+                .then(([enrollments, classroomObj, subjectObj]) => {
+                    const clsLabel = classroomObj
+                        ? `${classroomObj.name}${classroomObj.section ? ` - ${classroomObj.section}` : ''}`
+                        : 'Class';
+                    const subjectName = subjectObj?.name || 'Subject';
+                    for (const enr of enrollments) {
+                        const stu = enr.student;
+                        if (!stu) continue;
+                        const recipientEmail = stu.guardianEmail || stu.account?.email;
+                        if (!recipientEmail) continue;
+                        const stuName = stu.account
+                            ? `${stu.account.firstName || ''} ${stu.account.lastName || ''}`.trim()
+                            : 'Student';
+                        sendHomeworkAssignedEmail({
+                            recipientEmail,
+                            studentName: stuName || 'Student',
+                            title: payload.title,
+                            subjectName,
+                            dueDate: payload.dueDate,
+                            classroomName: clsLabel,
+                        }).catch((e) => logger.warn(`Homework email queue failed for ${stu.id}: ${e.message}`));
+                    }
+                })
+                .catch((e) => logger.warn(`Failed loading homework recipients: ${e.message}`));
+        }
+
         res.status(201).json({ success: true, message: 'Homework created successfully', data: { homework } });
     } catch (err) {
         await t.rollback();

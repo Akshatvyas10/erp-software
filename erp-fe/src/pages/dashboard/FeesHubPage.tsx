@@ -26,6 +26,7 @@ import PaymentReversalsTab from '@/features/fees/components/PaymentReversalsTab'
 import CounterHistoryTab from '@/features/fees/components/CounterHistoryTab';
 import PrintReceiptModal from '@/features/fees/components/PrintReceiptModal';
 import { usePermissions } from '@/store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
 import {
   Receipt,
   Plus,
@@ -41,11 +42,12 @@ import {
 
 export const FeesHubPage: React.FC = () => {
   const { can } = usePermissions();
+  const { isReadOnly } = useSessionMode();
 
-  const canManageFees = can('fees', 'manage');
-  const canCreateFees = can('fees', 'create') || canManageFees;
-  const canAdjustFees = can('fees', 'adjust') || canManageFees;
-  const canRefundFees = can('fees', 'refund') || canManageFees;
+  const canManageFees = !isReadOnly && can('fees', 'manage');
+  const canCreateFees = !isReadOnly && (can('fees', 'create') || canManageFees);
+  const canAdjustFees = !isReadOnly && (can('fees', 'adjust') || canManageFees);
+  const canRefundFees = !isReadOnly && (can('fees', 'refund') || canManageFees);
 
   // Query Filters
   const [searchTerm, setSearchTerm] = useState('');

@@ -24,8 +24,12 @@ import {
     CheckCircle2,
     Clock,
     Printer,
+    Mail,
+    Loader2,
+    Plus,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 
 interface SalarySlipItem {
@@ -50,13 +54,16 @@ interface SalarySlipItem {
 
 export default function SalaryHubPage() {
     const qc = useQueryClient();
+    const { isReadOnly, selectedAcademicYearId } = useSessionMode();
     const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
     const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
     const [statusFilter, setStatusFilter] = useState("all");
     const [activeSlip, setActiveSlip] = useState<SalarySlipItem | null>(null);
+    const [generateOpen, setGenerateOpen] = useState(false);
+    const [selectedTeacherId, setSelectedTeacherId] = useState("");
 
     const { data: slipsData } = useQuery<{ salarySlips?: SalarySlipItem[]; slips?: SalarySlipItem[] }>({
-        queryKey: ["salary", "slips", selectedMonth, selectedYear, statusFilter],
+        queryKey: ["salary", "slips", selectedMonth, selectedYear, statusFilter, selectedAcademicYearId],
         queryFn: async () => {
             const params = new URLSearchParams({
                 month: selectedMonth,
@@ -81,6 +88,92 @@ export default function SalaryHubPage() {
         },
         onError: (err: unknown) => {
             toast.error(getApiErrorMessage(err, "Failed to update status"));
+        },
+    });
+
+    const emailSlipMutation = useMutation({
+        mutationFn: async (slipId: string) => {
+            return await api.post(`/salary/slip/${slipId}/email`);
+        },
+        onSuccess: (res) => {
+            toast.success(res.data?.message || "Salary slip email queued successfully");
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to queue salary slip email"));
+        },
+    });
+
+    interface TeacherOption {
+        id: string;
+        employeeNumber?: string;
+        designation?: string;
+        account?: { firstName?: string; lastName?: string };
+    }
+
+    const { data: teachersList = [] } = useQuery<TeacherOption[]>({
+        queryKey: ["teachers", "payroll-list"],
+        queryFn: async () => {
+            const res = await api.get("/teachers?limit=200");
+            return res.data.data?.teachers || res.data.data || [];
+        },
+        enabled: generateOpen,
+    });
+
+    const { data: previewData, isLoading: previewLoading } = useQuery<{
+        totalWorkingDays?: number;
+        presentDays?: number;
+        absentDays?: number;
+        halfDays?: number;
+        grossSalary?: number;
+        totalDeductions?: number;
+        netSalary?: number;
+    }>({
+        queryKey: ["salary", "preview", selectedTeacherId, selectedMonth, selectedYear],
+        queryFn: async () => {
+            const res = await api.get(`/salary/${selectedTeacherId}/preview?month=${selectedMonth}&year=${selectedYear}`);
+            return res.data.data?.calculation || res.data.data?.preview || res.data.data;
+        },
+        enabled: generateOpen && Boolean(selectedTeacherId),
+    });
+
+    const generateSlipMutation = useMutation({
+        mutationFn: async (teacherId: string) => {
+            return await api.post(`/salary/${teacherId}/generate`, {
+                month: Number(selectedMonth),
+                year: Number(selectedYear),
+            });
+        },
+        onSuccess: () => {
+            toast.success("Salary slip generated successfully");
+            qc.invalidateQueries({ queryKey: ["salary", "slips"] });
+            setGenerateOpen(false);
+            setSelectedTeacherId("");
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to generate salary slip"));
+        },
+    });
+
+    const generateBatchMutation = useMutation({
+        mutationFn: async () => {
+            const results = await Promise.allSettled(
+                teachersList.map((t) =>
+                    api.post(`/salary/${t.id}/generate`, {
+                        month: Number(selectedMonth),
+                        year: Number(selectedYear),
+                    })
+                )
+            );
+            const succeeded = results.filter((r) => r.status === "fulfilled").length;
+            return { succeeded, total: teachersList.length };
+        },
+        onSuccess: ({ succeeded, total }) => {
+            toast.success(`Generated salary slips for ${succeeded} of ${total} faculty members`);
+            qc.invalidateQueries({ queryKey: ["salary", "slips"] });
+            setGenerateOpen(false);
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Batch payroll generation failed"));
         },
     });
 
@@ -128,6 +221,16 @@ export default function SalaryHubPage() {
                             ))}
                         </SelectContent>
                     </Select>
+
+                    {!isReadOnly && (
+                        <Button
+                            size="sm"
+                            onClick={() => setGenerateOpen(true)}
+                            className="h-9 rounded-xl text-xs gap-1.5 font-semibold"
+                        >
+                            <Plus className="h-3.5 w-3.5" /> Generate Slip
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -316,17 +419,35 @@ export default function SalaryHubPage() {
                     )}
 
                     <DialogFooter className="flex items-center justify-between sm:justify-between">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => window.print()}
-                            className="rounded-xl text-xs gap-1.5"
-                        >
-                            <Printer className="h-3.5 w-3.5" /> Print
-                        </Button>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => window.print()}
+                                className="rounded-xl text-xs gap-1.5"
+                            >
+                                <Printer className="h-3.5 w-3.5" /> Print
+                            </Button>
+                            {activeSlip && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={isReadOnly || emailSlipMutation.isPending}
+                                    onClick={() => emailSlipMutation.mutate(activeSlip.id)}
+                                    className="rounded-xl text-xs gap-1.5"
+                                >
+                                    {emailSlipMutation.isPending ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <Mail className="h-3.5 w-3.5" />
+                                    )}
+                                    Email Salary Slip
+                                </Button>
+                            )}
+                        </div>
 
                         <div className="flex items-center gap-2">
-                            {activeSlip?.paymentStatus !== "paid" && (
+                            {activeSlip?.paymentStatus !== "paid" && !isReadOnly && (
                                 <Button
                                     size="sm"
                                     onClick={() => activeSlip && statusMutation.mutate({ slipId: activeSlip.id, status: "paid" })}
@@ -338,6 +459,98 @@ export default function SalaryHubPage() {
                             )}
                             <Button variant="ghost" size="sm" onClick={() => setActiveSlip(null)} className="rounded-xl text-xs">
                                 Close
+                            </Button>
+                        </div>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Generate Salary Slip Modal */}
+            <Dialog open={generateOpen} onOpenChange={setGenerateOpen}>
+                <DialogContent className="max-w-md rounded-2xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-base font-bold flex items-center gap-2">
+                            <DollarSign className="h-4 w-4 text-primary" /> Generate Salary Slip
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-muted-foreground">
+                            Calculate attendance-adjusted payroll for Month {selectedMonth}, {selectedYear}.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4 py-2 text-xs">
+                        <div className="space-y-1.5">
+                            <label className="text-[11px] font-semibold text-foreground">Select Faculty Member</label>
+                            <Select value={selectedTeacherId} onValueChange={setSelectedTeacherId}>
+                                <SelectTrigger className="h-9 rounded-xl text-xs">
+                                    <SelectValue placeholder="Choose a teacher..." />
+                                </SelectTrigger>
+                                <SelectContent className="rounded-xl max-h-60">
+                                    {teachersList.map((t) => (
+                                        <SelectItem key={t.id} value={t.id}>
+                                            {t.account?.firstName} {t.account?.lastName} ({t.employeeNumber || t.designation || "Faculty"})
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        {selectedTeacherId && (
+                            <div className="p-3 rounded-xl bg-muted/40 border border-border/60 space-y-2">
+                                {previewLoading ? (
+                                    <div className="flex items-center gap-2 text-muted-foreground py-2">
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Calculating preview...
+                                    </div>
+                                ) : previewData ? (
+                                    <>
+                                        <div className="flex justify-between">
+                                            <span className="text-muted-foreground">Attendance (P / A / HD)</span>
+                                            <span className="font-semibold">
+                                                {previewData.presentDays ?? 0} / {previewData.absentDays ?? 0} / {previewData.halfDays ?? 0}
+                                            </span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                            <span className="text-muted-foreground">Gross Salary</span>
+                                            <span className="font-semibold">${Number(previewData.grossSalary || 0).toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                            <span className="text-muted-foreground">Deductions</span>
+                                            <span className="font-semibold text-rose-600">-${Number(previewData.totalDeductions || 0).toLocaleString()}</span>
+                                        </div>
+                                        <div className="flex justify-between pt-2 border-t border-border font-bold text-sm">
+                                            <span>Net Payable</span>
+                                            <span className="text-primary">${Number(previewData.netSalary || 0).toLocaleString()}</span>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <p className="text-muted-foreground">Unable to preview salary for this teacher.</p>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <DialogFooter className="flex items-center justify-between sm:justify-between gap-2">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={teachersList.length === 0 || generateBatchMutation.isPending}
+                            onClick={() => generateBatchMutation.mutate()}
+                            className="rounded-xl text-xs"
+                        >
+                            {generateBatchMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+                            Generate All ({teachersList.length})
+                        </Button>
+                        <div className="flex items-center gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => setGenerateOpen(false)} className="rounded-xl text-xs">
+                                Cancel
+                            </Button>
+                            <Button
+                                size="sm"
+                                disabled={!selectedTeacherId || generateSlipMutation.isPending}
+                                onClick={() => generateSlipMutation.mutate(selectedTeacherId)}
+                                className="rounded-xl text-xs font-semibold"
+                            >
+                                {generateSlipMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+                                Generate Slip
                             </Button>
                         </div>
                     </DialogFooter>

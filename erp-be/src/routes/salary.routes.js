@@ -5,7 +5,7 @@ const router = express.Router();
 import { body, param, query } from 'express-validator';
 import * as salaryController from '../controllers/salaryController.js';
 const { previewSalary, generateSalarySlip, getTeacherSalarySlips,
-    getSalarySlip, updatePaymentStatus, listAllSalarySlips, } = salaryController;
+    getSalarySlip, updatePaymentStatus, listAllSalarySlips, emailSalarySlip } = salaryController;
 import authenticate from '../middlewares/authenticate.js';
 import { requirePermission } from '../middlewares/authorize.js';
 import validate from '../middlewares/validate.js';
@@ -17,6 +17,9 @@ router.get('/', requirePermission('salary', 'read'), listAllSalarySlips);
 
 // Single slip (for printing - verified ownership/admin)
 router.get('/slip/:slipId', [param('slipId').isUUID()], validate, requirePermission('salary', 'read'), getSalarySlip);
+
+// Email salary slip PDF via BullMQ
+router.post('/slip/:slipId/email', [param('slipId').isUUID()], validate, requirePermission('salary', 'manage'), emailSalarySlip);
 
 // Per-teacher slips (verified ownership/admin)
 router.get('/:teacherId',

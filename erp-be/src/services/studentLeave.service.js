@@ -103,9 +103,13 @@ export const applyStudentLeave = async ({
 /**
  * 2. Get student's own leave applications
  */
-export const getStudentOwnLeaves = async (studentId) => {
+export const getStudentOwnLeaves = async (studentId, academicYearId = null) => {
+    const where = { studentId };
+    if (academicYearId) {
+        where.academicYearId = academicYearId;
+    }
     return await StudentLeaveRequest.findAll({
-        where: { studentId },
+        where,
         include: [
             { model: Classroom, as: 'classroom', attributes: ['id', 'name', 'section'] },
             { model: User, as: 'decider', attributes: ['id', 'firstName', 'lastName'] }
@@ -117,13 +121,16 @@ export const getStudentOwnLeaves = async (studentId) => {
 /**
  * 3. Get pending student leaves for review (scoped to Class Teacher or Department Incharge)
  */
-export const getReviewableStudentLeaves = async ({ user, query = {} }) => {
+export const getReviewableStudentLeaves = async ({ user, query = {}, academicYearId = null }) => {
     const isSuperAdmin = user.Roles?.some(r => ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(r.name));
     const teacherId = user.teacherId;
 
     let classroomWhere = {};
     const requestWhere = {};
 
+    if (academicYearId) {
+        requestWhere.academicYearId = academicYearId;
+    }
     if (query.status) {
         requestWhere.status = query.status;
     }
@@ -136,7 +143,10 @@ export const getReviewableStudentLeaves = async ({ user, query = {} }) => {
 
         // Find classrooms where this teacher is either Class Teacher or Department Incharge
         const myClassrooms = await Classroom.findAll({
-            where: { classTeacherId: teacherId },
+            where: {
+                classTeacherId: teacherId,
+                ...(academicYearId ? { academicYearId } : {}),
+            },
             attributes: ['id']
         });
         const myClassroomIds = myClassrooms.map(c => c.id);

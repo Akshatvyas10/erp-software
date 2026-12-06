@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import type { TeacherLeaveRequest, Pagination, LeaveType } from "@/types/erp";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import AccessDenied from "@/components/auth/AccessDenied";
 import { PageHeader } from "@/components/common/PageHeader";
 import { DataTable, type Column } from "@/components/common/DataTable";
@@ -39,6 +40,7 @@ import { motion } from "framer-motion";
 
 export default function LeaveApprovalsPage() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const qc = useQueryClient();
 
     const [page, setPage] = useState(1);
@@ -188,7 +190,7 @@ export default function LeaveApprovalsPage() {
             header: "Actions",
             className: "text-right",
             cell: (r) =>
-                r.status === "PENDING" && can("teacher_leaves", "update") ? (
+                r.status === "PENDING" && !isReadOnly && can("teacher_leaves", "update") ? (
                     <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                         <Button
                             size="sm"

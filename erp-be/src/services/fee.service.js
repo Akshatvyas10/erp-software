@@ -1590,6 +1590,9 @@ class FeeService {
         if (classroomId) {
             enrollmentWhere.classroomId = classroomId;
         }
+        if (academicYearId) {
+            enrollmentWhere.academicYearId = academicYearId;
+        }
 
         const students = await Student.findAll({
             where: studentWhere,
@@ -1603,7 +1606,7 @@ class FeeService {
                     model: ClassroomStudent,
                     as: 'classroomEnrollments',
                     where: enrollmentWhere,
-                    required: !!classroomId,
+                    required: Boolean(classroomId || academicYearId),
                     include: [
                         {
                             model: Classroom,
@@ -2077,7 +2080,7 @@ class FeeService {
     /**
      * Lists students with overdue outstanding balances, categorized by aging bracket.
      */
-    async getDefaulters({ classroomId, agingBracket, minAmount, maxAmount, search, limit = 50, offset = 0 } = {}) {
+    async getDefaulters({ classroomId, academicYearId, agingBracket, minAmount, maxAmount, search, limit = 50, offset = 0 } = {}) {
         const today = new Date().toISOString().split('T')[0];
 
         // 1. Fetch overdue invoices
@@ -2086,6 +2089,9 @@ class FeeService {
             balanceAmount: { [Op.gt]: 0 },
             status: { [Op.ne]: 'CANCELLED' },
         };
+        if (academicYearId) {
+            invoiceWhere.academicYearId = academicYearId;
+        }
         if (classroomId && classroomId !== 'ALL') {
             invoiceWhere.classroomId = classroomId;
         }
@@ -2296,12 +2302,14 @@ class FeeService {
     /**
      * Retrieves paginated list of reversed payments audit logs.
      */
-    async getReversedPaymentsLog({ limit = 50, offset = 0 } = {}) {
+    async getReversedPaymentsLog({ academicYearId, limit = 50, offset = 0 } = {}) {
+        const invoiceWhere = academicYearId ? { academicYearId } : undefined;
         const { count, rows } = await FeePaymentReversal.findAndCountAll({
             include: [
                 {
                     model: FeePayment,
                     as: 'payment',
+                    required: Boolean(academicYearId),
                     include: [
                         {
                             model: Student,
@@ -2312,7 +2320,8 @@ class FeeService {
                         {
                             model: StudentInvoice,
                             as: 'invoice',
-                            attributes: ['id', 'invoiceNumber', 'title'],
+                            attributes: ['id', 'invoiceNumber', 'title', 'academicYearId'],
+                            ...(invoiceWhere ? { where: invoiceWhere, required: true } : {}),
                         },
                     ],
                 },
@@ -2492,7 +2501,7 @@ class FeeService {
     /**
      * Generates executive collection intelligence across date ranges, modes, and classes.
      */
-    async getFinancialReports({ startDate, endDate, classroomId } = {}) {
+    async getFinancialReports({ academicYearId, startDate, endDate, classroomId } = {}) {
         const dateWhere = {};
         if (startDate && endDate) {
             dateWhere.paymentDate = { [Op.between]: [startDate, endDate] };
@@ -2501,6 +2510,7 @@ class FeeService {
         } else if (endDate) {
             dateWhere.paymentDate = { [Op.lte]: endDate };
         }
+        const invoiceWhere = academicYearId ? { academicYearId } : undefined;
 
         // 1. Payment mode breakup
         const modeBreakup = await FeePayment.findAll({
@@ -2509,9 +2519,12 @@ class FeeService {
                 isReversed: false,
                 status: 'SUCCESS',
             },
+            include: invoiceWhere
+                ? [{ model: StudentInvoice, as: 'invoice', attributes: [], where: invoiceWhere, required: true }]
+                : [],
             attributes: [
                 'paymentMode',
-                [sequelize.fn('COUNT', sequelize.col('id')), 'transactionCount'],
+                [sequelize.fn('COUNT', sequelize.col('FeePayment.id')), 'transactionCount'],
                 [sequelize.fn('SUM', sequelize.col('amount_paid')), 'totalAmount'],
             ],
             group: ['paymentMode'],
@@ -2534,7 +2547,8 @@ class FeeService {
                 {
                     model: StudentInvoice,
                     as: 'invoice',
-                    attributes: ['id', 'invoiceNumber', 'title'],
+                    attributes: ['id', 'invoiceNumber', 'title', 'academicYearId'],
+                    ...(invoiceWhere ? { where: invoiceWhere, required: true } : {}),
                 },
                 {
                     model: User,
@@ -2547,6 +2561,12 @@ class FeeService {
         });
 
         // 3. Class-wise collection efficiency
+        const classReplacements = {};
+        let classYearClause = '';
+        if (academicYearId) {
+            classYearClause = ' AND c.academic_year_id = :academicYearId';
+            classReplacements.academicYearId = academicYearId;
+        }
         const [classEfficiency] = await sequelize.query(`
             SELECT 
                 c.id AS "classroomId",
@@ -2557,10 +2577,10 @@ class FeeService {
                 COALESCE(SUM(inv.balance_amount), 0) AS "totalPending"
             FROM classrooms c
             LEFT JOIN student_invoices inv ON inv.classroom_id = c.id AND inv.status != 'CANCELLED' AND inv.deleted_at IS NULL
-            WHERE c.deleted_at IS NULL
+            WHERE c.deleted_at IS NULL${classYearClause}
             GROUP BY c.id, c.name, c.section
             ORDER BY "totalBilled" DESC
-        `);
+        `, { replacements: classReplacements });
 
         return {
             modeBreakup,
@@ -2577,6 +2597,7 @@ class FeeService {
      * Retrieves cashier counter collections with aggregates, cashier filters, and mode breakdowns.
      */
     async getCounterHistory({
+        academicYearId,
         startDate,
         endDate,
         collectedById,
@@ -2626,6 +2647,9 @@ class FeeService {
         }
 
         const invoiceWhere = {};
+        if (academicYearId) {
+            invoiceWhere.academicYearId = academicYearId;
+        }
         if (search) {
             const q = search.trim();
             where[Op.or] = [
@@ -2660,7 +2684,8 @@ class FeeService {
                 {
                     model: StudentInvoice,
                     as: 'invoice',
-                    attributes: ['id', 'invoiceNumber', 'title', 'periodKey', 'dueDate'],
+                    attributes: ['id', 'invoiceNumber', 'title', 'periodKey', 'dueDate', 'academicYearId'],
+                    ...(academicYearId ? { where: invoiceWhere, required: true } : {}),
                 },
                 {
                     model: User,
@@ -2675,11 +2700,15 @@ class FeeService {
 
         // Calculate summary aggregates for the same filtered set (excluding reversed)
         const summaryWhere = { ...where, isReversed: false };
+        const summaryInclude = academicYearId
+            ? [{ model: StudentInvoice, as: 'invoice', attributes: [], where: invoiceWhere, required: true }]
+            : [];
         const summaryQuery = await FeePayment.findAll({
             where: summaryWhere,
+            include: summaryInclude,
             attributes: [
                 'paymentMode',
-                [sequelize.fn('COUNT', sequelize.col('id')), 'count'],
+                [sequelize.fn('COUNT', sequelize.col('FeePayment.id')), 'count'],
                 [sequelize.fn('SUM', sequelize.col('amount_paid')), 'totalAmount'],
             ],
             group: ['paymentMode'],
@@ -2714,6 +2743,7 @@ class FeeService {
                 [sequelize.fn('SUM', sequelize.col('FeePayment.amount_paid')), 'totalCollected'],
             ],
             include: [
+                ...summaryInclude,
                 {
                     model: User,
                     as: 'collectedBy',

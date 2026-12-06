@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSessionMode } from "@/hooks/useSessionMode";
+import { fetchAcademicYears, type AcademicYear } from "../api/academicYearApi";
 import { CalendarCheck, Clock, Save, Loader2, Sparkles, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
@@ -31,9 +33,24 @@ interface TestExamFormState {
 
 export function TestExamRulesSection() {
     const queryClient = useQueryClient();
+    const { selectedSession } = useSessionMode();
+    const { data: academicYears = [] } = useQuery<AcademicYear[]>({
+        queryKey: ["academic-years"],
+        queryFn: fetchAcademicYears,
+        staleTime: 5 * 60 * 1000,
+    });
     const [manualDeptId, setManualDeptId] = useState<string>("");
-    const [academicYear, setAcademicYear] = useState<string>("2026-2027");
+    const [academicYear, setAcademicYear] = useState<string>(selectedSession?.name || "");
     const [formDraft, setFormDraft] = useState<{ key: string; state: TestExamFormState } | null>(null);
+
+    useEffect(() => {
+        if (selectedSession?.name) {
+            setAcademicYear(selectedSession.name);
+        } else if (!academicYear && academicYears.length > 0) {
+            const current = academicYears.find((y) => y.isCurrent) || academicYears[0];
+            if (current) setAcademicYear(current.name);
+        }
+    }, [selectedSession?.name, academicYears, academicYear]);
 
     // Fetch departments
     const { data: departments = [], isLoading: isLoadingDepts } = useQuery({
@@ -152,9 +169,11 @@ export function TestExamRulesSection() {
                                 <SelectValue placeholder="Academic Year" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="2025-2026">2025-2026</SelectItem>
-                                <SelectItem value="2026-2027">2026-2027</SelectItem>
-                                <SelectItem value="2027-2028">2027-2028</SelectItem>
+                                {academicYears.map((y) => (
+                                    <SelectItem key={y.id} value={y.name}>
+                                        {y.name}
+                                    </SelectItem>
+                                ))}
                             </SelectContent>
                         </Select>
                         <Button

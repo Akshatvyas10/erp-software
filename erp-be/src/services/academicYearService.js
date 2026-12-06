@@ -1,7 +1,9 @@
+import bcrypt from 'bcryptjs';
 import db from '../models/index.js';
-const { AcademicYear, Classroom, StudentAcademicHistory, sequelize } = db;
-import { Op } from 'sequelize';
+const { AcademicYear, Classroom, StudentAcademicHistory, User, sequelize } = db;
+import { Op, QueryTypes } from 'sequelize';
 import logger from '../utils/logger.js';
+import { recordAuditLog } from './audit.service.js';
 
 /**
  * Generate standard display name for an Academic Year given start and end dates.
@@ -175,6 +177,18 @@ export const activateAcademicYear = async (id, userId = null) => {
         );
 
         await t.commit();
+
+        const { invalidateSessionCache } = await import('../middlewares/sessionContext.js');
+        await invalidateSessionCache();
+        await recordAuditLog({
+            actorUserId: userId,
+            action: 'ACADEMIC_SESSION_ACTIVATED',
+            entityType: 'AcademicYear',
+            entityId: targetYear.id,
+            academicYearId: targetYear.id,
+            summary: { name: targetYear.name, status: 'ACTIVE' },
+        });
+
         return targetYear;
     } catch (err) {
         await t.rollback();
@@ -279,44 +293,238 @@ export const createAcademicYear = async ({
     return created;
 };
 
+const createServiceError = (message, statusCode = 400, details = null) => {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    if (details) err.details = details;
+    return err;
+};
+
 /**
- * Delete academic year with safety guard:
- * Prevent deleting if active or if any operational/financial records reference it.
+ * Cascading delete of an inactive academic year and all session-scoped records.
+ * Strictly preserves global/master tables (users, roles, students, teachers, subjects, etc.).
  */
-export const deleteAcademicYear = async (id, userId = null) => {
+export const deleteAcademicYear = async (
+    id,
+    { userId = null, password = '', confirmFinancialDeletion = false } = {}
+) => {
     const year = await AcademicYear.findByPk(id);
     if (!year) {
-        throw new Error('Academic year not found');
+        throw createServiceError('Academic year not found', 404);
     }
 
     if (year.isCurrent || year.status === 'ACTIVE') {
-        throw new Error('Cannot delete the currently active Academic Year');
+        throw createServiceError(
+            'Cannot delete the currently active Academic Year. Activate another session first.',
+            400
+        );
     }
 
-    const classroomCount = await Classroom.count({ where: { academicYearId: year.id } });
-    if (classroomCount > 0) {
-        throw new Error(`Cannot delete academic year: ${classroomCount} classroom(s) are linked to it`);
+    if (!userId || !password) {
+        throw createServiceError('Password confirmation is required to delete an academic session.', 400);
     }
 
-    const historyCount = await StudentAcademicHistory.count({ where: { academicYear: year.name } });
-    if (historyCount > 0) {
-        throw new Error(`Cannot delete academic year: ${historyCount} student academic record(s) are linked to it`);
+    const actor = await User.findByPk(userId, { attributes: ['id', 'password'] });
+    if (!actor || !(await bcrypt.compare(password, actor.password))) {
+        throw createServiceError('Invalid password. Session deletion aborted.', 401);
     }
 
-    const [invoiceCount] = await sequelize.query(
-        `SELECT COUNT(*)::int AS cnt FROM "student_invoices" WHERE "academic_year_id" = :id AND "deleted_at" IS NULL`,
-        { replacements: { id: year.id } }
-    );
-    if (invoiceCount[0]?.cnt > 0) {
-        throw new Error(`Cannot delete academic year: ${invoiceCount[0].cnt} invoice(s) are linked to it`);
+    const replacements = { yearId: year.id, yearName: year.name };
+    const countQuery = async (sql) => {
+        const rows = await sequelize.query(sql, { replacements, type: QueryTypes.SELECT });
+        return Number(rows[0]?.cnt || 0);
+    };
+
+    const [invoiceCount, paymentCount, classroomCount, homeworkCount, examResultCount, attendanceCount] =
+        await Promise.all([
+            countQuery(`SELECT COUNT(*)::int AS cnt FROM "student_invoices" WHERE "academic_year_id" = :yearId`),
+            countQuery(
+                `SELECT COUNT(*)::int AS cnt FROM "fee_payments" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+            ),
+            countQuery(`SELECT COUNT(*)::int AS cnt FROM "classrooms" WHERE "academic_year_id" = :yearId`),
+            countQuery(`SELECT COUNT(*)::int AS cnt FROM "homeworks" WHERE "academic_year_id" = :yearId`),
+            countQuery(
+                `SELECT COUNT(*)::int AS cnt FROM "exam_results" WHERE "exam_id" IN (SELECT "id" FROM "exams" WHERE "exam_schedule_id" IN (SELECT "id" FROM "exam_schedules" WHERE "academic_year_id" = :yearId) OR "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId))`
+            ),
+            countQuery(`SELECT COUNT(*)::int AS cnt FROM "student_attendance" WHERE "academic_year_id" = :yearId`),
+        ]);
+
+    const counts = {
+        invoices: invoiceCount,
+        payments: paymentCount,
+        classrooms: classroomCount,
+        homeworks: homeworkCount,
+        examResults: examResultCount,
+        attendance: attendanceCount,
+    };
+
+    if ((invoiceCount > 0 || paymentCount > 0) && !confirmFinancialDeletion) {
+        throw createServiceError(
+            `This session has ${invoiceCount} invoice(s) and ${paymentCount} payment(s). Confirm financial deletion to proceed.`,
+            409,
+            { requiresFinancialConfirmation: true, counts }
+        );
     }
+
+    const deletedCounts = {};
 
     await sequelize.transaction(async (transaction) => {
-        await year.destroy({ transaction });
+        const execDelete = async (key, sql) => {
+            const [, meta] = await sequelize.query(sql, { replacements, transaction });
+            deletedCounts[key] = meta?.rowCount ?? 0;
+        };
+
+        // 1. Fee children -> fee parents
+        await execDelete(
+            'fee_reminder_logs',
+            `DELETE FROM "fee_reminder_logs" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'fee_payments',
+            `DELETE FROM "fee_payments" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'student_invoice_installments',
+            `DELETE FROM "student_invoice_installments" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'student_invoice_items',
+            `DELETE FROM "student_invoice_items" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'student_invoices',
+            `DELETE FROM "student_invoices" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'student_concessions',
+            `DELETE FROM "student_concessions" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'fee_structure_items',
+            `DELETE FROM "fee_structure_items" WHERE "fee_structure_id" IN (SELECT "id" FROM "fee_structures" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'fee_structures',
+            `DELETE FROM "fee_structures" WHERE "academic_year_id" = :yearId`
+        );
+
+        // 2. Homework & Exams
+        await execDelete(
+            'homework_submissions',
+            `DELETE FROM "homework_submissions" WHERE "homework_id" IN (SELECT "id" FROM "homeworks" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'homeworks',
+            `DELETE FROM "homeworks" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'exam_results',
+            `DELETE FROM "exam_results" WHERE "exam_id" IN (SELECT "id" FROM "exams" WHERE "exam_schedule_id" IN (SELECT "id" FROM "exam_schedules" WHERE "academic_year_id" = :yearId) OR "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId))`
+        );
+        await execDelete(
+            'exams',
+            `DELETE FROM "exams" WHERE "exam_schedule_id" IN (SELECT "id" FROM "exam_schedules" WHERE "academic_year_id" = :yearId) OR "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'exam_schedules',
+            `DELETE FROM "exam_schedules" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'test_exam_configs',
+            `DELETE FROM "test_exam_configs" WHERE "academic_year" = :yearName`
+        );
+
+        // 3. Attendance, Timetables & Calendar
+        await execDelete(
+            'student_attendance',
+            `DELETE FROM "student_attendance" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'timetable_substitutes',
+            `DELETE FROM "timetable_substitutes" WHERE "timetable_id" IN (SELECT "id" FROM "timetables" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'timetables',
+            `DELETE FROM "timetables" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'calendar_events',
+            `DELETE FROM "calendar_events" WHERE "academic_year_id" = :yearId`
+        );
+
+        // 4. Leaves & Requests
+        await execDelete(
+            'teacher_leave_accruals',
+            `DELETE FROM "teacher_leave_accruals" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'teacher_leave_requests',
+            `DELETE FROM "teacher_leave_requests" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'teacher_leave_balances',
+            `DELETE FROM "teacher_leave_balances" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'leave_rules',
+            `DELETE FROM "leave_rules" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'student_leave_requests',
+            `DELETE FROM "student_leave_requests" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'student_profile_correction_requests',
+            `DELETE FROM "student_profile_correction_requests" WHERE "academic_year_id" = :yearId`
+        );
+
+        // 5. Classrooms & Session History
+        await execDelete(
+            'classroom_remarks',
+            `DELETE FROM "classroom_remarks" WHERE "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'classroom_subjects',
+            `DELETE FROM "classroom_subjects" WHERE "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'classroom_periods',
+            `DELETE FROM "classroom_periods" WHERE "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'classroom_students',
+            `DELETE FROM "classroom_students" WHERE "academic_year_id" = :yearId OR "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'classrooms',
+            `DELETE FROM "classrooms" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'student_academic_histories',
+            `DELETE FROM "student_academic_histories" WHERE "academic_year" = :yearName`
+        );
+
+        // 6. Academic Year row
+        await year.destroy({ force: true, transaction });
+        deletedCounts.academic_years = 1;
     });
 
     const { invalidateSessionCache } = await import('../middlewares/sessionContext.js');
     await invalidateSessionCache();
-    logger.warn(`[AcademicYear] Deleted session "${year.name}" (${year.id}) by user ${userId}`);
-    return { success: true };
+
+    await recordAuditLog({
+        actorUserId: userId,
+        action: 'ACADEMIC_SESSION_DELETED',
+        entityType: 'AcademicYear',
+        entityId: year.id,
+        academicYearId: null,
+        summary: { sessionName: year.name, deletedCounts },
+    });
+
+    return {
+        success: true,
+        sessionId: year.id,
+        sessionName: year.name,
+        deletedCounts,
+    };
 };

@@ -1,4 +1,4 @@
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSessionMode } from "@/hooks/useSessionMode";
 
@@ -6,11 +6,14 @@ export function HistoricalSessionBanner() {
   const {
     selectedSession,
     currentSession,
-    isPreviousSession,
+    isReadOnly,
+    canActivateSession,
+    isActivating,
     switchToCurrentSession,
+    activateSelectedSession,
   } = useSessionMode();
 
-  if (!isPreviousSession || !selectedSession) return null;
+  if (!isReadOnly || !selectedSession) return null;
 
   return (
     <div
@@ -21,24 +24,43 @@ export function HistoricalSessionBanner() {
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <span>
-          Viewing historical session{" "}
+          Viewing non-active session{" "}
           <strong className="font-semibold">{selectedSession.name}</strong> in{" "}
-          <strong className="font-semibold">Read-Only Mode</strong>. Creating or
-          modifying records is disabled.
+          <strong className="font-semibold">Read-Only Mode</strong>. Creating,
+          editing, or deleting records is disabled until activated.
         </span>
       </div>
-      {currentSession && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={switchToCurrentSession}
-          className="h-7 px-2.5 text-xs border-amber-300 dark:border-amber-700 bg-white/80 dark:bg-amber-950 hover:bg-amber-100 dark:hover:bg-amber-900 shrink-0 self-start sm:self-auto"
-        >
-          <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-          Switch to {currentSession.name}
-        </Button>
-      )}
+      <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+        {canActivateSession && (
+          <Button
+            type="button"
+            size="sm"
+            variant="default"
+            disabled={isActivating}
+            onClick={activateSelectedSession}
+            className="h-7 px-2.5 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+          >
+            {isActivating ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+            )}
+            Activate This Session
+          </Button>
+        )}
+        {currentSession && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={switchToCurrentSession}
+            className="h-7 px-2.5 text-xs border-amber-300 dark:border-amber-700 bg-white/80 dark:bg-amber-950 hover:bg-amber-100 dark:hover:bg-amber-900"
+          >
+            <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+            Switch to {currentSession.name}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

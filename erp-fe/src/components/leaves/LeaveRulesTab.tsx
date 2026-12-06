@@ -25,16 +25,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { LeaveRulePolicyDialog } from "./LeaveRulePolicyDialog";
+import { useSessionMode } from "@/hooks/useSessionMode";
 
 export function LeaveRulesTab() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const qc = useQueryClient();
 
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [editingRule, setEditingRule] = useState<LeaveRule | null>(null);
 
-    const canCreate = can("leave_rules", "create") || can("leave_rules", "manage");
-    const canUpdate = can("leave_rules", "update") || can("leave_rules", "manage");
+    const canCreate = !isReadOnly && (can("leave_rules", "create") || can("leave_rules", "manage"));
+    const canUpdate = !isReadOnly && (can("leave_rules", "update") || can("leave_rules", "manage"));
 
     // 1. Fetch active rule
     const {

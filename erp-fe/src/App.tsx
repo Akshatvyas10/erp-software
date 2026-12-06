@@ -44,6 +44,7 @@ const CalendarPage = lazy(() => import("./pages/dashboard/CalendarPage"));
 const TeacherLeavesHubPage = lazy(() => import("./pages/dashboard/leaves/TeacherLeavesHubPage"));
 const StudentLeavesApprovalPage = lazy(() => import("./pages/dashboard/StudentLeavesApprovalPage"));
 const SalaryHubPage = lazy(() => import("./pages/dashboard/SalaryHubPage"));
+const StaffAttendancePage = lazy(() => import("./pages/dashboard/StaffAttendancePage"));
 const FeesHubPage = lazy(() => import("./pages/dashboard/FeesHubPage"));
 
 // Student / Parent Portal Pages
@@ -372,6 +373,18 @@ function App() {
                                 <PermissionRoute resource="student_leaves" action="update">
                                     <Suspense fallback={<PageLoader />}>
                                         <StudentLeavesApprovalPage />
+                                    </Suspense>
+                                </PermissionRoute>
+                            }
+                        />
+
+                        {/* Staff Attendance */}
+                        <Route
+                            path="/dashboard/attendance"
+                            element={
+                                <PermissionRoute resource="teachers" action="read">
+                                    <Suspense fallback={<PageLoader />}>
+                                        <StaffAttendancePage />
                                     </Suspense>
                                 </PermissionRoute>
                             }

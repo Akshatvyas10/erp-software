@@ -56,6 +56,15 @@ export const createAcademicYear = async (payload: {
     return res.data.data;
 };
 
-export const deleteAcademicYear = async (id: string): Promise<void> => {
-    await api.delete(`/academic-years/${id}`);
+export const deleteAcademicYear = async (
+    id: string,
+    payload: { password: string; confirmFinancialDeletion?: boolean }
+): Promise<{
+    success: boolean;
+    sessionId: string;
+    sessionName: string;
+    deletedCounts: Record<string, number>;
+}> => {
+    const res = await api.delete(`/academic-years/${id}`, { data: payload });
+    return res.data.data;
 };

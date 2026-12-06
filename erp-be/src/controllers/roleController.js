@@ -4,6 +4,7 @@ import { Op } from 'sequelize';
 import db from '../models/index.js';
 const { Role, Permission, User, PermissionAuditLog } = db;
 import { success, error } from '../utils/apiResponse.js';
+import { parsePagination, buildPaginationMeta } from '../utils/pagination.js';
 import permissionEmitter from '../events/permissionEmitter.js';
 
 import { isProtectedRole } from '../constants/roles.js';
@@ -65,9 +66,7 @@ const getRoleUsers = async (req, res, next) => {
         const role = await Role.findByPk(req.params.id);
         if (!role) return error(res, 'Role not found', 404);
 
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(100, parseInt(req.query.limit) || 20);
-        const offset = (page - 1) * limit;
+        const { page, limit, offset } = parsePagination(req.query);
         const search = req.query.search || '';
 
         const userWhere = search
@@ -94,7 +93,7 @@ const getRoleUsers = async (req, res, next) => {
         return success(res, {
             role: { id: role.id, name: role.name },
             users: rows,
-            pagination: { total: count, page, limit, pages: Math.ceil(count / limit) },
+            pagination: buildPaginationMeta(count, page, limit),
         });
     } catch (err) {
         next(err);
@@ -110,7 +109,7 @@ const getRoleUsers = async (req, res, next) => {
 const searchUsers = async (req, res, next) => {
     try {
         const q = (req.query.q || '').trim();
-        const limit = Math.min(50, parseInt(req.query.limit) || 10);
+        const { limit } = parsePagination(req.query, { defaultLimit: 10, maxLimit: 50 });
 
         if (!q) return success(res, { users: [] });
 

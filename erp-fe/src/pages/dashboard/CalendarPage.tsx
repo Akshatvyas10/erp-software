@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/lib/errorUtils';
 import { BulkHolidayDialog } from '../../components/calendar/BulkHolidayDialog';
 import { usePermissions } from '../../store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
 import { Button } from '../../components/ui/button';
 import { CalendarDays } from 'lucide-react';
 import { CalendarSkeleton } from '@/components/common/skeletons/CalendarSkeleton';
@@ -20,7 +21,8 @@ export default function CalendarPage() {
     const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
     const [selectedDate, setSelectedDate] = useState<Date | null>(null);
     const { can } = usePermissions();
-    const canManageEvents = can('events', 'manage');
+    const { isReadOnly } = useSessionMode();
+    const canManageEvents = !isReadOnly && can('events', 'manage');
 
     const handleAddClick = (date?: Date) => {
         setSelectedEvent(null);

@@ -4,6 +4,7 @@ import { Op } from 'sequelize';
 import db from '../models/index.js';
 const { User, Role, Student, Teacher, Department } = db;
 import { success, error } from '../utils/apiResponse.js';
+import { parsePagination } from '../utils/pagination.js';
 
 const safeAttrs = { exclude: ['password', 'refreshTokenHash', 'loginAttempts', 'lockedUntil'] };
 
@@ -16,9 +17,7 @@ const withRolesProfiles = [
 // ─── GET /api/users ───────────────────────────────────────────────────────────
 const listUsers = async (req, res, next) => {
     try {
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(100, parseInt(req.query.limit) || 20);
-        const offset = (page - 1) * limit;
+        const { page, limit, offset } = parsePagination(req.query);
         const search = req.query.search || '';
         const role = req.query.role || '';      // filter by role name
         const status = req.query.status || '';      // 'active' | 'inactive'

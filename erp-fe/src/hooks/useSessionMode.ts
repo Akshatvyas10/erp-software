@@ -1,8 +1,11 @@
 import { useMemo, useCallback } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { setActiveAcademicYearId } from "@/store/slices/authSlice";
+import { getApiErrorMessage } from "@/lib/errorUtils";
 import {
+  activateAcademicYear,
   fetchAcademicYears,
   type AcademicYear,
 } from "@/features/school-config/api/academicYearApi";
@@ -12,18 +15,24 @@ export interface SessionModeResult {
   currentSession: AcademicYear | null;
   selectedAcademicYearId: string | null;
   isPreviousSession: boolean;
+  isActiveSession: boolean;
+  isReadOnly: boolean;
   canWrite: boolean;
+  canActivateSession: boolean;
+  isActivating: boolean;
   switchToCurrentSession: () => void;
+  activateSelectedSession: () => void;
 }
 
 /**
  * Reusable hook exposing the active/selected academic session state,
- * whether the user is viewing a historical/inactive session (read-only),
- * and a helper to switch back to the current active session.
+ * whether the user is viewing a non-active session (read-only),
+ * and helpers to switch back or activate the viewed session.
  */
 export function useSessionMode(): SessionModeResult {
   const dispatch = useAppDispatch();
   const queryClient = useQueryClient();
+  const { can, roles = [] } = usePermissions();
   const selectedAcademicYearId = useAppSelector(
     (s) => s.auth.activeAcademicYearId
   );
@@ -32,6 +41,13 @@ export function useSessionMode(): SessionModeResult {
     queryFn: fetchAcademicYears,
     staleTime: 5 * 60 * 1000,
   });
+
+  const canActivateSession = useMemo(() => {
+    const isAdminOrSuper = roles.some((r) =>
+      ["admin", "super_admin", "super admin"].includes(String(r).toLowerCase())
+    );
+    return isAdminOrSuper || can("academic_session", "status_update");
+  }, [roles, can]);
 
   const currentSession = useMemo(
     () => sessions.find((s) => s.isCurrent) ?? null,
@@ -55,18 +71,42 @@ export function useSessionMode(): SessionModeResult {
     );
   }, [selectedSession]);
 
+  const activateMutation = useMutation({
+    mutationFn: activateAcademicYear,
+    onSuccess: (updated) => {
+      dispatch(setActiveAcademicYearId(updated.id));
+      queryClient.invalidateQueries({ queryKey: ["academic-years"] });
+      queryClient.invalidateQueries({ queryKey: ["academicYears"] });
+      queryClient.invalidateQueries();
+      toast.success(`Academic session ${updated.name} is now active.`);
+    },
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, "Failed to activate session"));
+    },
+  });
+
   const switchToCurrentSession = useCallback(() => {
     if (!currentSession) return;
     dispatch(setActiveAcademicYearId(currentSession.id));
     queryClient.invalidateQueries();
   }, [currentSession, dispatch, queryClient]);
 
+  const activateSelectedSession = useCallback(() => {
+    if (!selectedSession || selectedSession.isCurrent) return;
+    activateMutation.mutate(selectedSession.id);
+  }, [selectedSession, activateMutation]);
+
   return {
     selectedSession,
     currentSession,
     selectedAcademicYearId: selectedSession?.id ?? selectedAcademicYearId,
     isPreviousSession,
+    isActiveSession: !isPreviousSession,
+    isReadOnly: isPreviousSession,
     canWrite: !isPreviousSession,
+    canActivateSession,
+    isActivating: activateMutation.isPending,
     switchToCurrentSession,
+    activateSelectedSession,
   };
 }

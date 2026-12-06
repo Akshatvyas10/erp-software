@@ -24,6 +24,9 @@ export const EmailJobTypeEnum = z.enum([
     'PERMISSION_UPDATED',
     'SYSTEM_NOTIFICATION',
     'FEE_REMINDER',
+    'STUDENT_ABSENCE_ALERT',
+    'HOMEWORK_ASSIGNED',
+    'SALARY_SLIP_EMAIL',
     'RAW_EMAIL'
 ]);
 

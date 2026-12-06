@@ -539,143 +539,52 @@ const updateClassroom = async (req, res, next) => {
 // ── DELETE /api/classrooms/:id ───────────────────────────────────────────────
 const deleteClassroom = async (req, res, next) => {
     try {
-        const classroom = await Classroom.findByPk(req.params.id);
-        if (!classroom) return error(res, 'Classroom not found', 404);
-        await classroom.destroy();
+        await ClassroomService.deleteClassroom(req.params.id);
         return success(res, null, 'Classroom deleted');
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ── GET /api/classrooms/:id/students ────────────────────────────────────────
 const getRoster = async (req, res, next) => {
     try {
-        const rolesLower = (req.userRoles || []).map(r => String(r).toLowerCase());
-        const isPrivileged = rolesLower.some(r => ['admin', 'super_admin', 'principal'].includes(r));
-        const isStudent = !isPrivileged && rolesLower.includes('student');
-
-        // Fetch classroom to identify monitors
-        const classroom = await Classroom.findByPk(req.params.id, {
-            attributes: ['id', 'monitorMaleId', 'monitorFemaleId']
-        });
-        if (!classroom) return error(res, 'Classroom not found', 404);
-
-        if (isStudent) {
-            // Student-safe classmate view: safe DTO only (no emails, phones, medical notes, or guardian info)
-            const enrollments = await ClassroomStudent.findAll({
-                where: { classroomId: req.params.id },
-                include: [{
-                    model: Student, as: 'student',
-                    attributes: ['id', 'gender'],
-                    include: [{
-                        model: User, as: 'account',
-                        attributes: ['id', 'firstName', 'lastName']
-                    }],
-                }],
-                order: [
-                    ['rollNumber', 'ASC'],
-                    [{ model: Student, as: 'student' }, { model: User, as: 'account' }, 'firstName', 'ASC']
-                ],
-            });
-
-            const classmates = enrollments.map(e => {
-                const isMonitor = Boolean(
-                    (classroom.monitorMaleId && classroom.monitorMaleId === e.studentId) ||
-                    (classroom.monitorFemaleId && classroom.monitorFemaleId === e.studentId)
-                );
-                const firstName = e.student?.account?.firstName || '';
-                const lastName = e.student?.account?.lastName || '';
-                const fullName = `${firstName} ${lastName}`.trim() || 'Classmate';
-
-                return {
-                    id: e.id,
-                    studentId: e.studentId,
-                    fullName,
-                    rollNumber: e.rollNumber || '-',
-                    gender: e.student?.gender || null,
-                    isMonitor,
-                };
-            });
-
-            return success(res, { classmates, enrollments: [] });
-        }
-
-        // Staff/Admin view: full administrative enrollment records
-        const enrollments = await ClassroomStudent.findAll({
-            where: { classroomId: req.params.id },
-            include: [{
-                model: Student, as: 'student',
-                attributes: ['id', 'studentId', 'admissionNumber', 'grade', 'section', 'gender', 'status'],
-                include: [studentAccount()],
-            }],
-            order: [[{ model: Student, as: 'student' }, { model: User, as: 'account' }, 'firstName', 'ASC']],
-        });
-        return success(res, { enrollments });
-    } catch (err) { next(err); }
+        const data = await ClassroomService.getRoster(req.params.id, req.userRoles || []);
+        return success(res, data);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ── POST /api/classrooms/:id/students ────────────────────────────────────────
 // Body: { studentIds: UUID[] }
 const assignStudents = async (req, res, next) => {
     try {
-        const { studentIds } = req.body;
-        if (!Array.isArray(studentIds) || studentIds.length === 0)
-            return error(res, 'studentIds array is required', 422);
-
-        const classroom = await Classroom.findByPk(req.params.id);
-        if (!classroom) return error(res, 'Classroom not found', 404);
-
-        // Enforce that students cannot be in multiple classrooms in the same academic year
-        const existingEnrollments = await ClassroomStudent.findAll({
-            where: { studentId: { [Op.in]: studentIds } },
-            include: [{
-                model: Classroom,
-                as: 'classroom',
-                where: { academicYear: classroom.academicYear }
-            }]
-        });
-
-        const conflicts = existingEnrollments.filter(e => e.classroomId !== classroom.id);
-        if (conflicts.length > 0) {
-            return error(res, 'One or more selected students are already enrolled in a different classroom for this academic year.', 422);
-        }
-
-        const currentCount = await ClassroomStudent.count({ where: { classroomId: classroom.id } });
-        const existingInThisClass = existingEnrollments.filter(e => e.classroomId === classroom.id).map(e => e.studentId);
-        const newStudentIds = studentIds.filter(id => !existingInThisClass.includes(id));
-
-        if (currentCount + newStudentIds.length > classroom.maxCapacity) {
-            return error(res, `Cannot assign students. Max capacity is ${classroom.maxCapacity}, currently enrolled: ${currentCount}, adding: ${newStudentIds.length}.`, 422);
-        }
-
-        const rows = studentIds.map(sid => ({ classroomId: classroom.id, studentId: sid }));
-        const created = await ClassroomStudent.bulkCreate(rows, { ignoreDuplicates: true });
-
-        return success(res, { assigned: created.length }, `${created.length} student(s) assigned`);
-    } catch (err) { next(err); }
+        const assigned = await ClassroomService.assignStudents(req.params.id, req.body.studentIds);
+        return success(res, { assigned }, `${assigned} student(s) assigned`);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ── DELETE /api/classrooms/:id/students/:studentId ──────────────────────────
 const removeStudent = async (req, res, next) => {
     try {
-        const deleted = await ClassroomStudent.destroy({
-            where: { classroomId: req.params.id, studentId: req.params.studentId },
-        });
-        if (!deleted) return error(res, 'Enrollment not found', 404);
+        await ClassroomService.removeStudent(req.params.id, req.params.studentId);
         return success(res, null, 'Student removed from classroom');
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // ── GET /api/classrooms/:id/subjects ────────────────────────────────────────
 const getSubjects = async (req, res, next) => {
     try {
-        const subjects = await ClassroomSubject.findAll({
-            where: { classroomId: req.params.id },
-            include: [
-                { model: Teacher, as: 'teacher', attributes: ['id', 'teacherId'], include: [teacherAccount()] },
-                { model: Subject, as: 'subject' },
-                { model: Timetable, as: 'schedule', order: [['dayOfWeek', 'ASC'], ['startTime', 'ASC']] },
-            ],
-        });
+        const subjects = await ClassroomService.getSubjects(req.params.id);
         return success(res, { subjects });
     } catch (err) { next(err); }
 };

@@ -161,8 +161,8 @@ import idCardRoutes from './routes/idCard.routes.js';
 import feeRoutes from './routes/fee.routes.js';
 
 app.use('/api/academic-years', academicYearRoutes);
-app.use('/api/teacher-leaves', leaveRoutes);
-app.use('/api/student-leaves', studentLeaveRoutes);
+app.use('/api/teacher-leaves', preventHistoricalSessionWrite, leaveRoutes);
+app.use('/api/student-leaves', preventHistoricalSessionWrite, studentLeaveRoutes);
 app.use('/api/portal', portalRoutes);
 app.use('/api/document-templates', documentTemplateRoutes);
 app.use('/api/id-cards', idCardRoutes);

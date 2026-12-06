@@ -59,10 +59,14 @@ export const createYear = async (req, res) => {
 
 export const deleteYear = async (req, res) => {
     try {
-        const result = await academicYearService.deleteAcademicYear(req.params.id, req.user?.id);
+        const result = await academicYearService.deleteAcademicYear(req.params.id, {
+            userId: req.user?.id,
+            password: req.body?.password,
+            confirmFinancialDeletion: Boolean(req.body?.confirmFinancialDeletion),
+        });
         return success(res, result, 'Academic session deleted successfully');
     } catch (err) {
-        return error(res, err.message, 400);
+        return error(res, err.message, err.statusCode || 400, err.details || null);
     }
 };
 

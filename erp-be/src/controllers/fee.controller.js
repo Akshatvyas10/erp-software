@@ -1,6 +1,9 @@
 import feeService from '../services/fee.service.js';
 import { success } from '../utils/apiResponse.js';
 import { assertStudentOwnership, getAccessibleStudentIdsForUser } from '../utils/studentOwnership.js';
+import { resolveSessionId } from '../middlewares/sessionContext.js';
+import { recordAuditLog } from '../services/audit.service.js';
+import { parsePagination } from '../utils/pagination.js';
 import { generateReceiptPdfStream } from '../utils/receiptPdf.js';
 import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
 import logger from '../utils/logger.js';
@@ -52,7 +55,7 @@ export const deleteFeeHead = async (req, res, next) => {
 export const getFeeStructures = async (req, res, next) => {
     try {
         const { classroomId, quota, isActive } = req.query;
-        const academicYearId = req.query.academicYearId || req.academicYearId;
+        const academicYearId = resolveSessionId(req);
         const structures = await feeService.getFeeStructures({
             academicYearId,
             classroomId,
@@ -115,7 +118,7 @@ export const deleteFeeStructure = async (req, res, next) => {
 export const getInvoices = async (req, res, next) => {
     try {
         const { studentId, classroomId, status, search, page, limit } = req.query;
-        const academicYearId = req.query.academicYearId || req.academicYearId;
+        const academicYearId = resolveSessionId(req);
 
         // Zero-IDOR guard: Assert ownership for student or parent
         const accessibleStudentIds = await getAccessibleStudentIdsForUser(req.user, req.userRoles);
@@ -194,6 +197,19 @@ export const generateBulkClassInvoices = async (req, res, next) => {
 export const collectPayment = async (req, res, next) => {
     try {
         const payment = await feeService.collectPayment(req.body, req.user.id, req.user);
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_PAYMENT_COLLECTED',
+            entityType: 'FeePayment',
+            entityId: payment?.id || null,
+            academicYearId: resolveSessionId(req),
+            summary: {
+                receiptNumber: payment?.receiptNumber,
+                amountPaid: payment?.amountPaid,
+                paymentMode: payment?.paymentMode,
+            },
+            req,
+        });
         return success(res, payment, 'Payment recorded successfully', 201);
     } catch (err) {
         next(err);
@@ -241,7 +257,7 @@ export const downloadReceiptPdf = async (req, res, next) => {
 export const getStudentFeeLedger = async (req, res, next) => {
     try {
         let studentId = req.params.studentId;
-        const { academicYearId } = req.query;
+        const academicYearId = resolveSessionId(req);
 
         // Zero-IDOR guard: Assert ownership for student or parent
         const accessibleStudentIds = await getAccessibleStudentIdsForUser(req.user, req.userRoles);
@@ -267,7 +283,7 @@ export const getStudentFeeLedger = async (req, res, next) => {
 
 export const getFeeSummaryStats = async (req, res, next) => {
     try {
-        const academicYearId = req.query.academicYearId || req.academicYearId;
+        const academicYearId = resolveSessionId(req);
         const stats = await feeService.getFeeSummaryStats({ academicYearId });
         return success(res, stats, 'Fee summary statistics retrieved successfully');
     } catch (err) {
@@ -279,7 +295,7 @@ export const getFeeSummaryStats = async (req, res, next) => {
 export const getEligibleReminderStudents = async (req, res, next) => {
     try {
         const { classroomId, periodKey, asOfDate } = req.query;
-        const academicYearId = req.query.academicYearId || req.academicYearId;
+        const academicYearId = resolveSessionId(req);
         const students = await feeService.getEligibleReminderStudents({
             classroomId,
             periodKey,
@@ -371,8 +387,10 @@ export const triggerScheduledReminders = async (req, res, next) => {
 export const getDefaulters = async (req, res, next) => {
     try {
         const { classroomId, agingBracket, minAmount, maxAmount, search, limit, offset } = req.query;
+        const academicYearId = resolveSessionId(req);
         const defaulters = await feeService.getDefaulters({
             classroomId,
+            academicYearId,
             agingBracket,
             minAmount,
             maxAmount,
@@ -397,6 +415,15 @@ export const reversePayment = async (req, res, next) => {
             { paymentId, reason, bouncePenaltyAmount },
             req.user.id
         );
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_PAYMENT_REVERSED',
+            entityType: 'FeePayment',
+            entityId: paymentId,
+            academicYearId: resolveSessionId(req),
+            summary: { reason, bouncePenaltyAmount },
+            req,
+        });
         return success(res, result, 'Payment reversed and invoice balance restored successfully');
     } catch (err) {
         next(err);
@@ -405,8 +432,9 @@ export const reversePayment = async (req, res, next) => {
 
 export const getReversedPaymentsLog = async (req, res, next) => {
     try {
-        const { limit, offset } = req.query;
-        const logs = await feeService.getReversedPaymentsLog({ limit, offset });
+        const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
+        const academicYearId = resolveSessionId(req);
+        const logs = await feeService.getReversedPaymentsLog({ academicYearId, limit, offset });
         return success(res, logs, 'Reversed payments log retrieved successfully');
     } catch (err) {
         next(err);
@@ -443,6 +471,15 @@ export const updateRefundStatus = async (req, res, next) => {
             { refundId, ...req.body },
             req.user.id
         );
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_REFUND_STATUS_UPDATED',
+            entityType: 'FeeRefund',
+            entityId: refundId,
+            academicYearId: resolveSessionId(req),
+            summary: { status: req.body?.status },
+            req,
+        });
         return success(res, refund, 'Fee refund status updated successfully');
     } catch (err) {
         next(err);
@@ -462,7 +499,8 @@ export const getRefunds = async (req, res, next) => {
 export const getFinancialReports = async (req, res, next) => {
     try {
         const { startDate, endDate, classroomId } = req.query;
-        const reports = await feeService.getFinancialReports({ startDate, endDate, classroomId });
+        const academicYearId = resolveSessionId(req);
+        const reports = await feeService.getFinancialReports({ academicYearId, startDate, endDate, classroomId });
         return success(res, reports, 'Fee financial reports generated successfully');
     } catch (err) {
         next(err);
@@ -485,6 +523,7 @@ export const getCounterHistory = async (req, res, next) => {
 
         const history = await feeService.getCounterHistory(
             {
+                academicYearId: resolveSessionId(req),
                 startDate,
                 endDate,
                 collectedById,
@@ -506,7 +545,8 @@ export const getCounterHistory = async (req, res, next) => {
 
 export const getInstallmentCollectionTargets = async (req, res, next) => {
     try {
-        const { academicYearId, classroomId, academicClassId } = req.query;
+        const { classroomId, academicClassId } = req.query;
+        const academicYearId = resolveSessionId(req);
         const targets = await feeService.getInstallmentCollectionTargets({
             academicYearId,
             classroomId,
@@ -520,7 +560,8 @@ export const getInstallmentCollectionTargets = async (req, res, next) => {
 
 export const exportCollectionTargetsCsv = async (req, res, next) => {
     try {
-        const { academicYearId, classroomId, academicClassId } = req.query;
+        const { classroomId, academicClassId } = req.query;
+        const academicYearId = resolveSessionId(req);
 
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader(

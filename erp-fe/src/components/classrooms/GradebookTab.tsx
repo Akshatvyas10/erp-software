@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, BookOpen, Save, Plus, ArrowLeft, Calendar as CalendarIcon, ShieldAlert, Search, Filter, Sparkles, Send } from "lucide-react";
+import { Loader2, BookOpen, Save, Plus, ArrowLeft, Calendar as CalendarIcon, ShieldAlert, Search, Filter, Sparkles, Send, Upload, Download, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { AutoGenerateExamScheduleDialog } from "@/features/classrooms/components/directory/AutoGenerateExamScheduleDialog";
 import { format, parseISO, isWithinInterval, startOfDay, endOfDay } from "date-fns";
@@ -94,6 +94,89 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
     const [searchInput, setSearchInput] = useState("");
     const debouncedSearchTerm = useDebounce(searchInput, 300);
     const [statusFilter, setStatusFilter] = useState<"ALL" | "PASSED" | "FAILED">("ALL");
+
+    const [csvDialogOpen, setCsvDialogOpen] = useState(false);
+    const [csvExamId, setCsvExamId] = useState("");
+    const [csvRows, setCsvRows] = useState<Array<{ admissionNumber: string; marksObtained: string; isAbsent: boolean; remarks: string }>>([]);
+
+    const importCsvMutation = useMutation({
+        mutationFn: async () => {
+            if (!csvExamId || csvRows.length === 0) throw new Error("Select a subject exam and upload a CSV file");
+            const res = await api.post(`/exams/${csvExamId}/results/import`, { rows: csvRows });
+            return res.data;
+        },
+        onSuccess: (res) => {
+            toast.success(res?.message || "Marks imported from CSV");
+            qc.invalidateQueries({ queryKey: ["exam-results", classroomId] });
+            setCsvDialogOpen(false);
+            setCsvRows([]);
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to import CSV marks"));
+        },
+    });
+
+    const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const text = await file.text();
+        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (lines.length < 2) {
+            toast.error("CSV must contain a header row and at least one student row");
+            return;
+        }
+        const parsed = lines.slice(1).map((line) => {
+            const [admissionNumber = "", marksObtained = "", isAbsentRaw = "", remarks = ""] = line
+                .split(",")
+                .map((c) => c.replace(/^"|"$/g, "").trim());
+            const isAbsent = ["true", "yes", "1", "ab", "absent"].includes(isAbsentRaw.toLowerCase());
+            return { admissionNumber, marksObtained, isAbsent, remarks };
+        }).filter((r) => r.admissionNumber);
+        setCsvRows(parsed);
+    };
+
+    const handleDownloadSampleCsv = () => {
+        const header = "admissionNumber,marksObtained,isAbsent,remarks";
+        const sampleRows = enrollments.length > 0
+            ? enrollments.map((enr) => `${enr.student?.admissionNumber || enr.studentId || ""},,false,`)
+            : ["ADM001,85,false,Good"];
+        const blob = new Blob([[header, ...sampleRows].join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "exam_marks_template.csv";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+    };
+
+    const [gradeScaleOpen, setGradeScaleOpen] = useState(false);
+    const [gradeScaleDraft, setGradeScaleDraft] = useState<Array<{ minPercentage: number; grade: string }>>([]);
+
+    const { data: gradeScaleData } = useQuery<Array<{ minPercentage: number; grade: string }>>({
+        queryKey: ["exams", "grade-scale"],
+        queryFn: async () => {
+            const res = await api.get("/exams/grade-scale");
+            return res.data.data?.gradeScale || [];
+        },
+        enabled: gradeScaleOpen,
+    });
+
+    const saveGradeScaleMutation = useMutation({
+        mutationFn: async () => {
+            const res = await api.put("/exams/grade-scale", { gradeScale: gradeScaleDraft });
+            return res.data;
+        },
+        onSuccess: () => {
+            toast.success("Grade scale updated");
+            qc.invalidateQueries({ queryKey: ["exams", "grade-scale"] });
+            setGradeScaleOpen(false);
+        },
+        onError: (err: unknown) => {
+            toast.error(getApiErrorMessage(err, "Failed to update grade scale"));
+        },
+    });
 
     const isClassTeacher = user?.teacherId === classTeacherId;
     const canManageSchedule = canEdit || hasRole('super_admin', 'admin') || isClassTeacher;
@@ -728,6 +811,126 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                             </SelectContent>
                         </Select>
                     </div>
+                    {canManageSchedule && (
+                        <Dialog open={csvDialogOpen} onOpenChange={setCsvDialogOpen}>
+                            <DialogTrigger asChild>
+                                <Button variant="outline" className="rounded-xl gap-2">
+                                    <Upload className="h-4 w-4" /> Import CSV
+                                </Button>
+                            </DialogTrigger>
+                            <DialogContent className="rounded-2xl max-w-md">
+                                <DialogHeader>
+                                    <DialogTitle>Bulk Import Marks (CSV)</DialogTitle>
+                                    <DialogDescription>
+                                        Upload a CSV with columns: <code>admissionNumber,marksObtained,isAbsent,remarks</code>
+                                    </DialogDescription>
+                                </DialogHeader>
+                                <div className="space-y-4 pt-2">
+                                    <div>
+                                        <Label>Target Subject Exam</Label>
+                                        <Select value={csvExamId} onValueChange={setCsvExamId}>
+                                            <SelectTrigger className="mt-1"><SelectValue placeholder="Select Subject" /></SelectTrigger>
+                                            <SelectContent>
+                                                {exams.map((ex) => (
+                                                    <SelectItem key={ex.id} value={ex.id}>{ex.subject?.name} (Max {ex.maxMarks})</SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div>
+                                        <Label>CSV File</Label>
+                                        <Input type="file" accept=".csv,text/csv" onChange={handleCsvFileChange} className="mt-1" />
+                                        {csvRows.length > 0 && (
+                                            <p className="text-xs text-emerald-600 mt-1 font-medium">{csvRows.length} student row(s) ready to import.</p>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 pt-1">
+                                        <Button type="button" variant="ghost" size="sm" onClick={handleDownloadSampleCsv} className="gap-1.5 text-xs">
+                                            <Download className="h-3.5 w-3.5" /> Sample CSV
+                                        </Button>
+                                        <div className="flex gap-2">
+                                            <Button variant="outline" onClick={() => setCsvDialogOpen(false)}>Cancel</Button>
+                                            <Button
+                                                onClick={() => importCsvMutation.mutate()}
+                                                disabled={importCsvMutation.isPending || !csvExamId || csvRows.length === 0}
+                                            >
+                                                {importCsvMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                                                Import Marks
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </DialogContent>
+                        </Dialog>
+                    )}
+                    {canManageSchedule && (
+                        <Dialog
+                            open={gradeScaleOpen}
+                            onOpenChange={(open) => {
+                                setGradeScaleOpen(open);
+                                if (open && gradeScaleData && gradeScaleData.length > 0 && gradeScaleDraft.length === 0) {
+                                    setGradeScaleDraft(gradeScaleData);
+                                }
+                            }}
+                        >
+                            <DialogTrigger asChild>
+                                <Button variant="outline" className="rounded-xl gap-2">
+                                    <SlidersHorizontal className="h-4 w-4" /> Grade Scale
+                                </Button>
+                            </DialogTrigger>
+                            <DialogContent className="rounded-2xl max-w-md">
+                                <DialogHeader>
+                                    <DialogTitle>Configure Letter Grade Scale</DialogTitle>
+                                    <DialogDescription>
+                                        Minimum percentage thresholds used when computing grades.
+                                    </DialogDescription>
+                                </DialogHeader>
+                                <div className="space-y-3 pt-2 max-h-[320px] overflow-y-auto">
+                                    {(gradeScaleDraft.length > 0 ? gradeScaleDraft : gradeScaleData || []).map((tier, idx) => (
+                                        <div key={idx} className="grid grid-cols-2 gap-3 items-center">
+                                            <div>
+                                                <Label className="text-[11px]">Grade</Label>
+                                                <Input
+                                                    value={tier.grade}
+                                                    onChange={(e) => {
+                                                        const base = [...(gradeScaleDraft.length > 0 ? gradeScaleDraft : gradeScaleData || [])];
+                                                        base[idx] = { ...base[idx], grade: e.target.value };
+                                                        setGradeScaleDraft(base);
+                                                    }}
+                                                    className="h-8 mt-1"
+                                                />
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px]">Min %</Label>
+                                                <Input
+                                                    type="number"
+                                                    min={0}
+                                                    max={100}
+                                                    value={tier.minPercentage}
+                                                    onChange={(e) => {
+                                                        const base = [...(gradeScaleDraft.length > 0 ? gradeScaleDraft : gradeScaleData || [])];
+                                                        base[idx] = { ...base[idx], minPercentage: Number(e.target.value) };
+                                                        setGradeScaleDraft(base);
+                                                    }}
+                                                    className="h-8 mt-1"
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="flex justify-end gap-2 pt-2">
+                                    <Button variant="outline" onClick={() => setGradeScaleOpen(false)}>Cancel</Button>
+                                    <Button
+                                        onClick={() => saveGradeScaleMutation.mutate()}
+                                        disabled={saveGradeScaleMutation.isPending || (gradeScaleDraft.length === 0 && !(gradeScaleData?.length))}
+                                    >
+                                        {saveGradeScaleMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                                        Save Scale
+                                    </Button>
+                                </div>
+                            </DialogContent>
+                        </Dialog>
+                    )}
                 </div>
             )}
 

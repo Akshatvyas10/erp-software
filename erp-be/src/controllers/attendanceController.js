@@ -4,32 +4,14 @@ import { Op } from 'sequelize';
 import db from '../models/index.js';
 const { TeacherAttendance, Teacher, User } = db;
 import { success, error } from '../utils/apiResponse.js';
+import { getTeacherMonthlyAttendance, markTeacherAttendance } from '../services/attendance.service.js';
 
 // ─── GET /api/attendance/teacher/:teacherId?month=&year= ─────────────────────
 const getTeacherAttendance = async (req, res, next) => {
     try {
         const { teacherId } = req.params;
-        const month = parseInt(req.query.month) || new Date().getMonth() + 1;
-        const year = parseInt(req.query.year) || new Date().getFullYear();
-
-        const start = `${year}-${String(month).padStart(2, '0')}-01`;
-        const end = new Date(year, month, 0).toISOString().split('T')[0];
-
-        const records = await TeacherAttendance.findAll({
-            where: { teacherId, date: { [Op.between]: [start, end] } },
-            order: [['date', 'ASC']],
-        });
-
-        const summary = {
-            present: records.filter(r => r.status === 'present').length,
-            absent: records.filter(r => r.status === 'absent').length,
-            halfDay: records.filter(r => r.status === 'half_day').length,
-            onLeave: records.filter(r => r.status === 'on_leave').length,
-            late: records.filter(r => r.status === 'late').length,
-            totalHours: records.reduce((s, r) => s + parseFloat(r.hoursWorked || 0), 0).toFixed(2),
-        };
-
-        return success(res, { records, summary, month, year });
+        const result = await getTeacherMonthlyAttendance(teacherId, req.query.month, req.query.year);
+        return success(res, result);
     } catch (err) { next(err); }
 };
 
@@ -43,20 +25,19 @@ const markAttendance = async (req, res, next) => {
 
         if (!teacherId || !date) return error(res, 'teacherId and date are required', 422);
 
-        // Auto-compute hours if checkIn + checkOut provided
-        let hours = hoursWorked;
-        if (!hours && checkIn && checkOut) {
-            const [ih, im] = checkIn.split(':').map(Number);
-            const [oh, om] = checkOut.split(':').map(Number);
-            hours = ((oh * 60 + om) - (ih * 60 + im)) / 60;
-            if (hours < 0) hours = 0;
-        }
-
-        const [record, created] = await TeacherAttendance.upsert({
-            teacherId, date, checkIn, checkOut,
-            hoursWorked: hours ? parseFloat(hours).toFixed(2) : null,
-            status, leaveType, source: 'manual', remarks,
-        }, { returning: true });
+        const { record, created } = await markTeacherAttendance({
+            teacherId,
+            date,
+            checkIn,
+            checkOut,
+            status,
+            leaveType,
+            remarks,
+            hoursWorked,
+            actorUserId: req.user?.id || null,
+            academicYearId: req.academicYearId || null,
+            req,
+        });
 
         return success(res, { record }, created ? 'Attendance marked' : 'Attendance updated', 201);
     } catch (err) { next(err); }

@@ -5,6 +5,7 @@ import type { TeacherLeaveBalance, TeacherLeaveRequest, Pagination } from "@/typ
 import { PageHeader } from "@/components/common/PageHeader";
 import { DataTable, type Column } from "@/components/common/DataTable";
 import { LeaveBalanceCards } from "@/components/leaves/LeaveBalanceCards";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import { ApplyLeaveModal, type LeaveFormValues } from "@/components/leaves/ApplyLeaveModal";
 import { LeaveStatusBadge } from "@/components/leaves/LeaveStatusBadge";
 import { ResponsiveModal } from "@/components/common/ResponsiveModal";
@@ -45,9 +46,10 @@ import { motion } from "framer-motion";
 
 export default function MyLeavesPage() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const qc = useQueryClient();
-    const canApply = can("teacher_leaves", "create") || can("teacher_leaves", "manage");
-    const canCancel = can("teacher_leaves", "delete") || can("teacher_leaves", "manage");
+    const canApply = !isReadOnly && (can("teacher_leaves", "create") || can("teacher_leaves", "manage"));
+    const canCancel = !isReadOnly && (can("teacher_leaves", "delete") || can("teacher_leaves", "manage"));
 
     const [page, setPage] = useState(1);
     const [statusFilter, setStatusFilter] = useState("all");

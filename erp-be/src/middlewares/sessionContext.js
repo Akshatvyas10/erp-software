@@ -70,6 +70,7 @@ export const sessionContext = async (req, res, next) => {
         if (!requestedId || typeof requestedId !== 'string') {
             req.academicYear = current || null;
             req.academicYearId = current?.id || null;
+            req.isActiveSession = Boolean(current?.isCurrent);
             req.isHistoricalSession = Boolean(
                 current && (!current.isCurrent || current.status === 'CLOSED' || current.status === 'ARCHIVED')
             );
@@ -83,6 +84,7 @@ export const sessionContext = async (req, res, next) => {
         if (current && requestedId === current.id) {
             req.academicYear = current;
             req.academicYearId = current.id;
+            req.isActiveSession = Boolean(current.isCurrent);
             req.isHistoricalSession = Boolean(
                 !current.isCurrent || current.status === 'CLOSED' || current.status === 'ARCHIVED'
             );
@@ -112,6 +114,7 @@ export const sessionContext = async (req, res, next) => {
 
         req.academicYear = target;
         req.academicYearId = target.id;
+        req.isActiveSession = Boolean(target.isCurrent);
         req.isHistoricalSession = Boolean(
             !target.isCurrent || target.status === 'CLOSED' || target.status === 'ARCHIVED'
         );
@@ -128,13 +131,33 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * a previous/inactive academic session.
  */
 export const preventHistoricalSessionWrite = (req, res, next) => {
-    if (WRITE_METHODS.has(req.method) && req.isHistoricalSession) {
+    if (WRITE_METHODS.has(req.method) && (req.isHistoricalSession || req.isActiveSession === false)) {
         return res.status(403).json({
             success: false,
+            code: 'SESSION_READ_ONLY',
             message: 'Cannot create or modify records in a previous/inactive academic session. Switch to the active session first.',
         });
     }
     return next();
+};
+
+export const enforceActiveSessionWrite = preventHistoricalSessionWrite;
+
+/**
+ * Safely resolves and validates the target academicYearId from query param or sessionContext.
+ * Throws a 400 Error if a non-UUID academicYearId query parameter is supplied.
+ */
+export const resolveSessionId = (req) => {
+    const qId = req.query?.academicYearId;
+    if (qId !== undefined && qId !== null && qId !== '' && qId !== 'ALL') {
+        if (typeof qId !== 'string' || !UUID_REGEX.test(qId)) {
+            const err = new Error('Invalid academicYearId query parameter');
+            err.statusCode = 400;
+            throw err;
+        }
+        return qId;
+    }
+    return req.academicYearId || null;
 };
 
 export default sessionContext;

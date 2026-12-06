@@ -28,6 +28,7 @@ import {
 
 import api from "@/lib/api";
 import { useAuth, usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import PermissionGate from "@/components/auth/PermissionGate";
 import AccessDenied from "@/components/auth/AccessDenied";
 import { PERMISSIONS } from "@/constants/permissions";
@@ -69,6 +70,7 @@ export default function ClassroomList() {
     const { user } = useAuth();
     const navigate = useNavigate();
     const qc = useQueryClient();
+    const { selectedSession, isPreviousSession, isReadOnly } = useSessionMode();
 
     // Search and Filters
     const [search, setSearch] = useState("");
@@ -202,7 +204,7 @@ export default function ClassroomList() {
 
     const sectionsWithTeacher = useMemo(() => allSections.filter(s => Boolean(s.classTeacher?.account || s.classTeacherId)), [allSections]);
     const unassignedTeacherSections = allSections.length - sectionsWithTeacher.length;
-    const teacherCoveragePercent = allSections.length > 0 ? Math.round((sectionsWithTeacher.length / allSections.length) * 100) : 100;
+    const teacherCoveragePercent = allSections.length > 0 ? Math.round((sectionsWithTeacher.length / allSections.length) * 100) : 0;
 
     // Filter classes dynamically based on search, status, and teacher assignment coverage
     const displayedClasses = useMemo(() => {
@@ -355,6 +357,7 @@ export default function ClassroomList() {
                             </Button>
                         </PermissionGate>
 
+                        {!isReadOnly && (
                         <PermissionGate permission={PERMISSIONS.CLASSROOMS.CREATE}>
                             {/* Setup Wizard */}
                             <Button
@@ -386,6 +389,7 @@ export default function ClassroomList() {
                                 <Plus className="w-3.5 h-3.5" /> New Section
                             </Button>
                         </PermissionGate>
+                        )}
                     </div>
                 </div>
             </div>
@@ -436,7 +440,11 @@ export default function ClassroomList() {
                             "text-[10px] sm:text-[11px] font-semibold mt-0.5 truncate",
                             unassignedTeacherSections > 0 ? "text-amber-700 dark:text-amber-400 font-bold" : "text-primary"
                         )}>
-                            {unassignedTeacherSections > 0 ? `${unassignedTeacherSections} Need Faculty` : "All Assigned"}
+                            {allSections.length === 0
+                                ? "No Sections"
+                                : unassignedTeacherSections > 0
+                                    ? `${unassignedTeacherSections} Need Faculty`
+                                    : "All Assigned"}
                         </p>
                     </div>
                 </Card>
@@ -463,14 +471,24 @@ export default function ClassroomList() {
                     <div className="min-w-0">
                         <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider truncate">Session</p>
                         <h4 className="text-sm sm:text-base font-black text-foreground mt-0.5 truncate">
-                            {allSections[0]?.academicYear || "2026-2027"}
+                            {selectedSession?.name || allSections[0]?.academicYear || "—"}
                         </h4>
-                        <div className="flex items-center gap-1.5 mt-0.5 text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-bold truncate">
+                        <div className={cn(
+                            "flex items-center gap-1.5 mt-0.5 text-[10px] sm:text-[11px] font-bold truncate",
+                            isPreviousSession
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-emerald-600 dark:text-emerald-400"
+                        )}>
                             <span className="relative flex h-1.5 w-1.5">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+                                {!isPreviousSession && (
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                )}
+                                <span className={cn(
+                                    "relative inline-flex rounded-full h-1.5 w-1.5",
+                                    isPreviousSession ? "bg-amber-500" : "bg-emerald-500"
+                                )}></span>
                             </span>
-                            Active
+                            {isPreviousSession ? "Read-Only" : "Active"}
                         </div>
                     </div>
                 </Card>

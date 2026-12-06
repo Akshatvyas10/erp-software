@@ -6,7 +6,7 @@ import { body, param, query } from 'express-validator';
 
 import * as studentController from '../controllers/studentController.js';
 const { listStudents, getStudent, getMyStudentProfile,
-    createStudent, updateStudent, deleteStudent, getStudentExamResults, getStudentAttendance, getStudentAcademicHistory } = studentController;
+    createStudent, updateStudent, deleteStudent, getStudentExamResults, getStudentAttendance, getStudentAcademicHistory, downloadTransferCertificate } = studentController;
 
 
 
@@ -191,6 +191,13 @@ router.get('/:id/academic-history',
     [param('id').isUUID()], validate,
     requirePermission('students', 'read'),
     getStudentAcademicHistory
+);
+
+// Transfer Certificate (TC) PDF Download
+router.get('/:id/transfer-certificate/pdf',
+    [param('id').isUUID()], validate,
+    requirePermission('students', 'read'),
+    downloadTransferCertificate
 );
 
 // Create — multipart/form-data (file upload + text fields)

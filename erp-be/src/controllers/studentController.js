@@ -6,6 +6,7 @@ import { Op, literal, fn, col } from 'sequelize';
 import db from '../models/index.js';
 const { Student, User, Role, Classroom, ClassroomStudent, Teacher, StudentAcademicHistory, PromotionLog, StudentProfileCorrectionRequest } = db;
 import { success, error } from '../utils/apiResponse.js';
+import { parsePagination } from '../utils/pagination.js';
 import permissionEmitter from '../events/permissionEmitter.js';
 import { buildPhotoUrl } from '../middlewares/uploadMiddleware.js';
 import logger from '../utils/logger.js';
@@ -15,6 +16,14 @@ import {
     sendStudentEnrollmentWelcomeEmail,
     sendParentEnrollmentWelcomeEmail,
 } from '../services/email.service.js';
+import { generateTransferCertificatePdfStream } from '../utils/transferCertificatePdf.js';
+import {
+    softDeleteStudentRecord,
+    getStudentAcademicHistoryData,
+    getTransferCertificateData,
+    getStudentExamResultsService,
+    getStudentAttendanceService,
+} from '../services/student.service.js';
 
 // ─── Shared eager-load: always join the user account ─────────────────────────
 const studentWithAccount = {
@@ -145,9 +154,7 @@ const generateUniqueAdmissionNumber = async (t) => {
 // =============================================================================
 const listStudents = async (req, res, next) => {
     try {
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(1000, parseInt(req.query.limit) || 20);
-        const offset = (page - 1) * limit;
+        const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 1000 });
         const search = (req.query.search || '').trim();
         const status = req.query.status || '';
         const classroomId = req.query.classroomId || '';
@@ -547,26 +554,10 @@ const updateStudent = async (req, res, next) => {
 // =============================================================================
 const deleteStudent = async (req, res, next) => {
     try {
-        const student = await Student.findByPk(req.params.id);
-        if (!student) return error(res, 'Student not found', 404);
-
-        // Remove profile photo from disk
-        if (
-            student.profilePhotoUrl &&
-            student.profilePhotoUrl.startsWith('/uploads/')
-        ) {
-            const filePath = path.join(
-                process.cwd(), 'public', student.profilePhotoUrl
-            );
-            fs.unlink(filePath, () => { });
-        }
-
-        const user = await User.findByPk(student.userId);
-        if (user) await user.destroy();
-        else await student.destroy();
-
+        await softDeleteStudentRecord({ req, studentId: req.params.id });
         return success(res, null, 'Student deleted');
     } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
         next(err);
     }
 };
@@ -576,28 +567,12 @@ const getStudentExamResults = async (req, res, next) => {
     try {
         const studentId = req.params.id;
         await assertStudentRecordAccess(req, studentId);
-        const student = await db.Student.findByPk(studentId);
-        if (!student) return error(res, 'Student not found', 404);
-
-        const results = await db.ExamResult.findAll({
-            where: { studentId },
-            include: [
-                {
-                    model: db.Exam,
-                    as: 'exam',
-                    where: { status: 'PUBLISHED' },
-                    include: [
-                        { model: db.Subject, as: 'subject', attributes: ['id', 'name', 'code'] },
-                        { model: db.ExamSchedule, as: 'examSchedule', attributes: ['id', 'name', 'type'] },
-                        { model: db.Classroom, as: 'classroom', attributes: ['id', 'name', 'section', 'academicYear'] }
-                    ]
-                }
-            ],
-            order: [[{ model: db.Exam, as: 'exam' }, 'date', 'DESC']]
-        });
-        
+        const results = await getStudentExamResultsService({ studentId });
         return success(res, { results });
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // =============================================================================
@@ -607,64 +582,17 @@ const getStudentAttendance = async (req, res, next) => {
     try {
         const { id: studentId } = req.params;
         await assertStudentRecordAccess(req, studentId);
-        const student = await db.Student.findByPk(studentId);
-        if (!student) return error(res, 'Student not found', 404);
-
-        const limit = parseInt(req.query.limit) || 30; // Last 30 days default if no dates
-        const startDate = req.query.startDate;
-        const endDate = req.query.endDate;
-
-        const whereClause = { studentId };
-        
-        if (startDate && endDate) {
-            whereClause.attendanceDate = {
-                [Op.between]: [startDate, endDate]
-            };
-        }
-
-        const queryOptions = {
-            where: whereClause,
-            include: [
-                { model: db.Classroom, as: 'classroom', attributes: ['name', 'section', 'academicYear'] }
-            ],
-            order: [['attendanceDate', 'DESC']],
-        };
-
-        // Only apply limit if date range is not provided
-        if (!startDate || !endDate) {
-            queryOptions.limit = Math.min(100, limit);
-        }
-
-        const attendance = await db.StudentAttendance.findAll(queryOptions);
-
-        // Fetch Holidays if dates are provided
-        let holidays = [];
-        if (startDate && endDate) {
-            holidays = await db.CalendarEvent.findAll({
-                where: {
-                    day_type: 'HOLIDAY',
-                    status: 'PUBLISHED',
-                    start_date: { [Op.lte]: new Date(endDate + 'T23:59:59Z') },
-                    end_date: { [Op.gte]: new Date(startDate + 'T00:00:00Z') }
-                },
-                attributes: ['id', 'title', 'start_date', 'end_date']
-            });
-        }
-
-        // Compute stats
-        const total = attendance.length;
-        const present = attendance.filter(a => a.status === 'PRESENT').length;
-        const absent = attendance.filter(a => a.status === 'ABSENT').length;
-        const late = attendance.filter(a => a.status === 'LATE').length;
-        const halfDay = attendance.filter(a => a.status === 'HALF_DAY').length;
-
-        const summary = {
-            total, present, absent, late, halfDay,
-            percentage: total > 0 ? ((present + halfDay * 0.5) / total * 100).toFixed(1) : 0
-        };
-
-        return success(res, { records: attendance, summary, holidays });
-    } catch (err) { next(err); }
+        const data = await getStudentAttendanceService({
+            studentId,
+            limit: parseInt(req.query.limit, 10) || 30,
+            startDate: req.query.startDate,
+            endDate: req.query.endDate,
+        });
+        return success(res, data);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
 };
 
 // =============================================================================
@@ -675,37 +603,44 @@ const getStudentAcademicHistory = async (req, res, next) => {
     try {
         const studentId = req.params.id;
         await assertStudentRecordAccess(req, studentId);
-        const student = await Student.findByPk(studentId, {
-            attributes: ['id', 'studentId', 'admissionNumber', 'grade', 'section', 'status'],
-            ...studentWithAccount
+        const data = await getStudentAcademicHistoryData({
+            studentId,
+            academicYear: req.query.academicYear,
+            className: req.query.className,
         });
-        if (!student) return error(res, 'Student not found', 404);
-
-        const { academicYear, className } = req.query;
-        const whereClause = { studentId };
-        if (academicYear) whereClause.academicYear = academicYear;
-        if (className) whereClause.className = className;
-
-        const history = await StudentAcademicHistory.findAll({
-            where: whereClause,
-            order: [['created_at', 'ASC'], ['academic_year', 'ASC']]
-        });
-
-        const promotionLogs = await PromotionLog.findAll({
-            where: { studentId },
-            include: [
-                { model: Classroom, as: 'sourceClassroom', attributes: ['id', 'name', 'section', 'academicYear'] },
-                { model: Classroom, as: 'targetClassroom', attributes: ['id', 'name', 'section', 'academicYear'] }
-            ],
-            order: [['created_at', 'ASC']]
-        });
-
-        return success(res, {
-            student,
-            history,
-            promotionLogs
-        });
+        return success(res, data);
     } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
+
+// ─── GET /api/students/:id/transfer-certificate/pdf ──────────────────────────
+const downloadTransferCertificate = async (req, res, next) => {
+    try {
+        const studentId = req.params.id;
+        const allowed = await assertStudentRecordAccess(req, studentId);
+        if (!allowed) return error(res, 'Forbidden: You do not have access to this student record.', 403);
+
+        const { student, school, classroom, logoBuffer } = await getTransferCertificateData({ studentId });
+        const reason = typeof req.query.reason === 'string' && req.query.reason.trim()
+            ? req.query.reason.trim()
+            : 'Parent/Guardian Request / Higher Studies';
+
+        const safeAdmission = String(student.admissionNumber || student.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="Transfer_Certificate_${safeAdmission}.pdf"`);
+
+        const doc = generateTransferCertificatePdfStream({
+            school,
+            student,
+            classroom,
+            reason,
+            logoBuffer,
+        });
+        doc.pipe(res);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
         next(err);
     }
 };
@@ -714,5 +649,5 @@ export {
     listStudents, getStudent, getMyStudentProfile,
     createStudent, updateStudent, deleteStudent,
     getStudentExamResults, getStudentAttendance,
-    getStudentAcademicHistory
+    getStudentAcademicHistory, downloadTransferCertificate
 };
