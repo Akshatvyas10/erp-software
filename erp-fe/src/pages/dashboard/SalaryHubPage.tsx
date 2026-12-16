@@ -27,27 +27,67 @@ import {
     Mail,
     Loader2,
     Plus,
+    Download,
+    Settings2,
+    TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { StatCard } from "@/components/common/StatCard";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ResponsiveModal } from "@/components/common/ResponsiveModal";
 import { useSessionMode } from "@/hooks/useSessionMode";
 import { getApiErrorMessage } from "@/lib/errorUtils";
+import { StatutoryConfigDialog } from "@/features/payroll/components/StatutoryConfigDialog";
+import { MarkSalaryPaidDialog, type PayoutSlipTarget } from "@/features/payroll/components/MarkSalaryPaidDialog";
+import { SalaryRevisionDialog, type RevisionTeacherOption } from "@/features/payroll/components/SalaryRevisionDialog";
 
 interface SalarySlipItem {
     id: string;
     month?: number | string;
     year?: number | string;
+    basicSalary?: number | string;
     baseSalary?: number | string;
+    grossSalary?: number | string;
     totalAllowances?: number | string;
+    totalWorkingDays?: number;
+    presentDays?: number;
+    halfDays?: number;
+    leaveDays?: number;
+    absentDays?: number;
+    absentDeduction?: number | string;
+    unpaidLeaveDeduction?: number | string;
+    pfDeduction?: number | string;
+    esiDeduction?: number | string;
+    tdsDeduction?: number | string;
+    professionalTax?: number | string;
+    otherDeductions?: number | string;
     totalDeductions?: number | string;
     netSalary?: number | string;
+    bankName?: string | null;
+    accountNumber?: string | null;
+    ifscCode?: string | null;
     paymentStatus?: string;
+    paymentDate?: string | null;
+    paidFromAccount?: {
+        bankName?: string;
+        accountHolderName?: string;
+        maskedAccountNumber?: string;
+        ifscCode?: string;
+        branchName?: string;
+    } | null;
     teacher?: {
+        teacherId?: string;
         employeeNumber?: string;
         department?: string;
         designation?: string;
+        bankName?: string | null;
+        bankBranch?: string | null;
+        accountNumber?: string | null;
+        ifscCode?: string | null;
         account?: {
             firstName?: string;
             lastName?: string;
+            email?: string;
         };
     };
 }
@@ -57,10 +97,37 @@ export default function SalaryHubPage() {
     const { isReadOnly, selectedAcademicYearId } = useSessionMode();
     const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
     const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
+    const [statutoryOpen, setStatutoryOpen] = useState(false);
+    const [markPaidOpen, setMarkPaidOpen] = useState(false);
+    const [revisionOpen, setRevisionOpen] = useState(false);
+    const [isExportingNeft, setIsExportingNeft] = useState(false);
+
+    const handleExportNeft = async () => {
+        try {
+            setIsExportingNeft(true);
+            const res = await api.get("/salary/neft-export", {
+                params: { month: selectedMonth, year: selectedYear },
+                responseType: "blob",
+            });
+            const url = window.URL.createObjectURL(new Blob([res.data]));
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `salary_neft_${selectedYear}_${selectedMonth.padStart(2, "0")}.csv`;
+            a.click();
+            window.URL.revokeObjectURL(url);
+            toast.success("Bank NEFT CSV exported");
+        } catch (err) {
+            toast.error(getApiErrorMessage(err, "Failed to export NEFT CSV"));
+        } finally {
+            setIsExportingNeft(false);
+        }
+    };
     const [statusFilter, setStatusFilter] = useState("all");
     const [activeSlip, setActiveSlip] = useState<SalarySlipItem | null>(null);
     const [generateOpen, setGenerateOpen] = useState(false);
     const [selectedTeacherId, setSelectedTeacherId] = useState("");
+    const [selectedSlipIds, setSelectedSlipIds] = useState<string[]>([]);
+    const [payoutTargets, setPayoutTargets] = useState<PayoutSlipTarget[]>([]);
 
     const { data: slipsData } = useQuery<{ salarySlips?: SalarySlipItem[]; slips?: SalarySlipItem[] }>({
         queryKey: ["salary", "slips", selectedMonth, selectedYear, statusFilter, selectedAcademicYearId],
@@ -72,22 +139,6 @@ export default function SalaryHubPage() {
             if (statusFilter !== "all") params.append("status", statusFilter);
             const res = await api.get(`/salary?${params.toString()}`);
             return res.data.data;
-        },
-    });
-
-    const statusMutation = useMutation({
-        mutationFn: async ({ slipId, status }: { slipId: string; status: string }) => {
-            return await api.patch(`/salary/slip/${slipId}/status`, { status });
-        },
-        onSuccess: () => {
-            toast.success("Payment status updated successfully");
-            qc.invalidateQueries({ queryKey: ["salary", "slips"] });
-            if (activeSlip) {
-                setActiveSlip(null);
-            }
-        },
-        onError: (err: unknown) => {
-            toast.error(getApiErrorMessage(err, "Failed to update status"));
         },
     });
 
@@ -103,20 +154,13 @@ export default function SalaryHubPage() {
         },
     });
 
-    interface TeacherOption {
-        id: string;
-        employeeNumber?: string;
-        designation?: string;
-        account?: { firstName?: string; lastName?: string };
-    }
-
-    const { data: teachersList = [] } = useQuery<TeacherOption[]>({
+    const { data: teachersList = [] } = useQuery<RevisionTeacherOption[]>({
         queryKey: ["teachers", "payroll-list"],
         queryFn: async () => {
             const res = await api.get("/teachers?limit=200");
             return res.data.data?.teachers || res.data.data || [];
         },
-        enabled: generateOpen,
+        enabled: generateOpen || revisionOpen,
     });
 
     const { data: previewData, isLoading: previewLoading } = useQuery<{
@@ -178,6 +222,49 @@ export default function SalaryHubPage() {
     });
 
     const slips: SalarySlipItem[] = slipsData?.salarySlips || slipsData?.slips || [];
+    const unpaidSlips = slips.filter((s) => s.paymentStatus !== "paid");
+    const allUnpaidSelected =
+        unpaidSlips.length > 0 && unpaidSlips.every((s) => selectedSlipIds.includes(s.id));
+
+    const toPayoutTarget = (slip: SalarySlipItem): PayoutSlipTarget => {
+        const acc = slip.teacher?.account;
+        const teacherName = acc ? `${acc.firstName || ""} ${acc.lastName || ""}`.trim() || "Faculty" : "Faculty";
+        return {
+            id: slip.id,
+            teacherName,
+            netSalary: slip.netSalary ?? 0,
+            periodLabel: `${String(slip.month || selectedMonth).padStart(2, "0")}/${slip.year || selectedYear}`,
+        };
+    };
+
+    const toggleSlipSelection = (id: string) => {
+        setSelectedSlipIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        );
+    };
+
+    const toggleSelectAllUnpaid = () => {
+        if (allUnpaidSelected) {
+            setSelectedSlipIds([]);
+        } else {
+            setSelectedSlipIds(unpaidSlips.map((s) => s.id));
+        }
+    };
+
+    const openPayoutForSlips = (targets: PayoutSlipTarget[]) => {
+        if (targets.length === 0) return;
+        setPayoutTargets(targets);
+        setMarkPaidOpen(true);
+    };
+
+    const selectedUnpaidTargets = unpaidSlips
+        .filter((s) => selectedSlipIds.includes(s.id))
+        .map(toPayoutTarget);
+
+    const selectedTotalAmount = selectedUnpaidTargets.reduce(
+        (sum, t) => sum + Number(t.netSalary || 0),
+        0
+    );
 
     const totalDisbursed = slips.reduce((sum, s) => sum + Number(s.netSalary || 0), 0);
     const paidCount = slips.filter((s) => s.paymentStatus === "paid").length;
@@ -195,12 +282,12 @@ export default function SalaryHubPage() {
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <Select value={selectedMonth} onValueChange={setSelectedMonth}>
                         <SelectTrigger className="w-32 h-9 rounded-xl text-xs bg-card">
                             <SelectValue placeholder="Month" />
                         </SelectTrigger>
-                        <SelectContent className="rounded-xl">
+                        <SelectContent position="popper" className="rounded-xl">
                             {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                                 <SelectItem key={m} value={String(m)}>
                                     Month {m}
@@ -213,7 +300,7 @@ export default function SalaryHubPage() {
                         <SelectTrigger className="w-28 h-9 rounded-xl text-xs bg-card">
                             <SelectValue placeholder="Year" />
                         </SelectTrigger>
-                        <SelectContent className="rounded-xl">
+                        <SelectContent position="popper" className="rounded-xl">
                             {[2025, 2026, 2027].map((y) => (
                                 <SelectItem key={y} value={String(y)}>
                                     {y}
@@ -222,60 +309,82 @@ export default function SalaryHubPage() {
                         </SelectContent>
                     </Select>
 
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleExportNeft}
+                        disabled={isExportingNeft}
+                        className="h-9 rounded-xl text-xs gap-1.5 font-semibold"
+                    >
+                        {isExportingNeft ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                            <Download className="h-3.5 w-3.5" />
+                        )}
+                        Bank NEFT CSV
+                    </Button>
+
                     {!isReadOnly && (
-                        <Button
-                            size="sm"
-                            onClick={() => setGenerateOpen(true)}
-                            className="h-9 rounded-xl text-xs gap-1.5 font-semibold"
-                        >
-                            <Plus className="h-3.5 w-3.5" /> Generate Slip
-                        </Button>
+                        <>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setRevisionOpen(true)}
+                                className="h-9 rounded-xl text-xs gap-1.5 font-semibold"
+                            >
+                                <TrendingUp className="h-3.5 w-3.5" />
+                                Salary Revision
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setStatutoryOpen(true)}
+                                className="h-9 rounded-xl text-xs gap-1.5 font-semibold"
+                            >
+                                <Settings2 className="h-3.5 w-3.5" />
+                                Statutory Rules
+                            </Button>
+                            <Button
+                                size="sm"
+                                onClick={() => setGenerateOpen(true)}
+                                className="h-9 rounded-xl text-xs gap-1.5 font-semibold"
+                            >
+                                <Plus className="h-3.5 w-3.5" /> Generate Slip
+                            </Button>
+                        </>
                     )}
                 </div>
             </div>
 
             {/* Metrics */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Card className="rounded-2xl border-border/80 bg-card p-4 flex items-center gap-3.5">
-                    <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-600">
-                        <DollarSign className="h-5 w-5" />
-                    </div>
-                    <div>
-                        <p className="text-[10px] font-bold uppercase text-muted-foreground">Monthly Payroll</p>
-                        <p className="text-xl font-extrabold text-foreground">
-                            ${totalDisbursed.toLocaleString()}
-                        </p>
-                    </div>
-                </Card>
-
-                <Card className="rounded-2xl border-border/80 bg-card p-4 flex items-center gap-3.5">
-                    <div className="p-3 rounded-xl bg-blue-500/10 text-blue-600">
-                        <CheckCircle2 className="h-5 w-5" />
-                    </div>
-                    <div>
-                        <p className="text-[10px] font-bold uppercase text-muted-foreground">Disbursed (Paid)</p>
-                        <p className="text-xl font-extrabold text-blue-600">
-                            {paidCount} <span className="text-xs font-normal text-muted-foreground">slips</span>
-                        </p>
-                    </div>
-                </Card>
-
-                <Card className="rounded-2xl border-border/80 bg-card p-4 flex items-center gap-3.5">
-                    <div className="p-3 rounded-xl bg-amber-500/10 text-amber-600">
-                        <Clock className="h-5 w-5" />
-                    </div>
-                    <div>
-                        <p className="text-[10px] font-bold uppercase text-muted-foreground">Pending Approval</p>
-                        <p className="text-xl font-extrabold text-amber-600">
-                            {pendingCount} <span className="text-xs font-normal text-muted-foreground">slips</span>
-                        </p>
-                    </div>
-                </Card>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <StatCard
+                    title="Monthly Payroll"
+                    value={`₹${totalDisbursed.toLocaleString("en-IN")}`}
+                    subtitle="Total net payable"
+                    icon={DollarSign}
+                    variant="success"
+                    className="col-span-2 sm:col-span-1"
+                />
+                <StatCard
+                    title="Disbursed (Paid)"
+                    value={paidCount}
+                    subtitle="Completed slips"
+                    icon={CheckCircle2}
+                    variant="info"
+                />
+                <StatCard
+                    title="Pending Approval"
+                    value={pendingCount}
+                    subtitle="Awaiting payout"
+                    icon={Clock}
+                    variant="warning"
+                />
             </div>
 
             {/* Salary Slips Table */}
             <Card className="rounded-2xl border-border/80 bg-card overflow-hidden">
-                <CardHeader className="p-4 border-b border-border/60 bg-muted/20 flex flex-row items-center justify-between">
+                <CardHeader className="p-4 border-b border-border/60 bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <CardTitle className="text-sm font-bold text-foreground">Staff Salary Slips</CardTitle>
                         <CardDescription className="text-xs text-muted-foreground">
@@ -283,23 +392,141 @@ export default function SalaryHubPage() {
                         </CardDescription>
                     </div>
 
-                    <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger className="w-32 h-8 rounded-lg text-xs bg-background">
-                            <SelectValue placeholder="All Status" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl">
-                            <SelectItem value="all">All Status</SelectItem>
-                            <SelectItem value="pending">Pending</SelectItem>
-                            <SelectItem value="paid">Paid</SelectItem>
-                            <SelectItem value="on_hold">On Hold</SelectItem>
-                        </SelectContent>
-                    </Select>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {!isReadOnly && selectedUnpaidTargets.length > 0 && (
+                            <Button
+                                size="sm"
+                                onClick={() => openPayoutForSlips(selectedUnpaidTargets)}
+                                className="h-8 rounded-lg text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5"
+                            >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Bulk Pay ({selectedUnpaidTargets.length}) • ₹{selectedTotalAmount.toLocaleString("en-IN")}
+                            </Button>
+                        )}
+                        <Select value={statusFilter} onValueChange={setStatusFilter}>
+                            <SelectTrigger className="w-32 h-8 rounded-lg text-xs bg-background">
+                                <SelectValue placeholder="All Status" />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-xl">
+                                <SelectItem value="all">All Status</SelectItem>
+                                <SelectItem value="pending">Pending</SelectItem>
+                                <SelectItem value="paid">Paid</SelectItem>
+                                <SelectItem value="on_hold">On Hold</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
                 </CardHeader>
 
                 <CardContent className="p-0">
-                    <div className="divide-y divide-border/60">
-                        <div className="grid grid-cols-12 px-4 py-2.5 bg-muted/40 text-[10px] font-bold uppercase text-muted-foreground">
-                            <div className="col-span-4">Teacher / Employee</div>
+                    {/* Mobile Card View */}
+                    <div className="md:hidden divide-y divide-border/60">
+                        {!isReadOnly && unpaidSlips.length > 0 && (
+                            <div className="px-4 py-2.5 bg-muted/30 flex items-center justify-between text-xs">
+                                <label className="flex items-center gap-2 font-semibold text-foreground cursor-pointer">
+                                    <Checkbox
+                                        checked={allUnpaidSelected}
+                                        onCheckedChange={toggleSelectAllUnpaid}
+                                        aria-label="Select all unpaid slips"
+                                    />
+                                    Select All Unpaid ({unpaidSlips.length})
+                                </label>
+                                {selectedUnpaidTargets.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedSlipIds([])}
+                                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                        {slips.map((slip) => {
+                            const teacher = slip.teacher;
+                            const account = teacher?.account;
+                            const name = account ? `${account.firstName} ${account.lastName}` : "Faculty";
+                            const isPaid = slip.paymentStatus === "paid";
+                            const isSelected = selectedSlipIds.includes(slip.id);
+                            return (
+                                <div key={slip.id} className="p-4 space-y-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="flex items-start gap-2.5 min-w-0">
+                                            {!isReadOnly && !isPaid && (
+                                                <Checkbox
+                                                    checked={isSelected}
+                                                    onCheckedChange={() => toggleSlipSelection(slip.id)}
+                                                    aria-label={`Select ${name}`}
+                                                    className="mt-0.5"
+                                                />
+                                            )}
+                                            <div className="min-w-0">
+                                                <p className="font-bold text-sm text-foreground truncate">{name}</p>
+                                                <p className="text-[11px] text-muted-foreground font-mono">
+                                                    {teacher?.employeeNumber || "EMP"} • {teacher?.department || "General"}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        {isPaid ? (
+                                            <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-[10px] font-bold shrink-0">
+                                                Paid
+                                            </Badge>
+                                        ) : slip.paymentStatus === "on_hold" ? (
+                                            <Badge className="bg-rose-500/10 text-rose-600 border-rose-500/20 text-[10px] font-bold shrink-0">
+                                                On Hold
+                                            </Badge>
+                                        ) : (
+                                            <Badge variant="outline" className="text-amber-600 border-amber-500/30 text-[10px] font-bold shrink-0">
+                                                Pending
+                                            </Badge>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 text-xs bg-muted/30 p-2.5 rounded-xl">
+                                        <div>
+                                            <span className="text-[10px] uppercase font-bold text-muted-foreground block">Base</span>
+                                            <span className="font-semibold text-foreground">₹{Number(slip.baseSalary || 0).toLocaleString("en-IN")}</span>
+                                        </div>
+                                        <div>
+                                            <span className="text-[10px] uppercase font-bold text-muted-foreground block">Net Payable</span>
+                                            <span className="font-extrabold text-foreground">₹{Number(slip.netSalary || 0).toLocaleString("en-IN")}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            {!isPaid && !isReadOnly && (
+                                                <Button
+                                                    size="sm"
+                                                    onClick={() => openPayoutForSlips([toPayoutTarget(slip)])}
+                                                    className="h-8 text-xs rounded-xl px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                                                >
+                                                    Pay
+                                                </Button>
+                                            )}
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => setActiveSlip(slip)}
+                                                className="h-8 text-xs rounded-xl px-2.5 font-semibold"
+                                            >
+                                                View
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Desktop Table View */}
+                    <div className="hidden md:block divide-y divide-border/60">
+                        <div className="grid grid-cols-12 px-4 py-2.5 bg-muted/40 text-[10px] font-bold uppercase text-muted-foreground items-center">
+                            <div className="col-span-4 flex items-center gap-2.5">
+                                {!isReadOnly && unpaidSlips.length > 0 && (
+                                    <Checkbox
+                                        checked={allUnpaidSelected}
+                                        onCheckedChange={toggleSelectAllUnpaid}
+                                        aria-label="Select all unpaid slips"
+                                    />
+                                )}
+                                <span>Teacher / Employee</span>
+                            </div>
                             <div className="col-span-2 text-right">Base Salary</div>
                             <div className="col-span-2 text-right">Net Payable</div>
                             <div className="col-span-2 text-center">Status</div>
@@ -311,21 +538,32 @@ export default function SalaryHubPage() {
                             const account = teacher?.account;
                             const name = account ? `${account.firstName} ${account.lastName}` : "Faculty";
                             const isPaid = slip.paymentStatus === "paid";
+                            const isSelected = selectedSlipIds.includes(slip.id);
                             return (
                                 <div key={slip.id} className="grid grid-cols-12 px-4 py-3 items-center text-xs hover:bg-muted/30 transition-colors">
-                                    <div className="col-span-4">
-                                        <p className="font-bold text-foreground">{name}</p>
-                                        <p className="text-[10px] text-muted-foreground font-mono">
-                                            {teacher?.employeeNumber || "EMP"} • {teacher?.department || "General"}
-                                        </p>
+                                    <div className="col-span-4 flex items-center gap-2.5 min-w-0">
+                                        {!isReadOnly && (
+                                            <Checkbox
+                                                checked={isSelected}
+                                                disabled={isPaid}
+                                                onCheckedChange={() => toggleSlipSelection(slip.id)}
+                                                aria-label={`Select ${name}`}
+                                            />
+                                        )}
+                                        <div className="min-w-0">
+                                            <p className="font-bold text-foreground truncate">{name}</p>
+                                            <p className="text-[10px] text-muted-foreground font-mono truncate">
+                                                {teacher?.employeeNumber || "EMP"} • {teacher?.department || "General"}
+                                            </p>
+                                        </div>
                                     </div>
 
                                     <div className="col-span-2 text-right font-medium text-muted-foreground">
-                                        ${Number(slip.baseSalary || 0).toLocaleString()}
+                                        ₹{Number(slip.grossSalary ?? slip.basicSalary ?? slip.baseSalary ?? 0).toLocaleString("en-IN")}
                                     </div>
 
                                     <div className="col-span-2 text-right font-extrabold text-foreground">
-                                        ${Number(slip.netSalary || 0).toLocaleString()}
+                                        ₹{Number(slip.netSalary || 0).toLocaleString("en-IN")}
                                     </div>
 
                                     <div className="col-span-2 text-center">
@@ -345,6 +583,15 @@ export default function SalaryHubPage() {
                                     </div>
 
                                     <div className="col-span-2 flex items-center justify-end gap-1.5">
+                                        {!isPaid && !isReadOnly && (
+                                            <Button
+                                                size="sm"
+                                                onClick={() => openPayoutForSlips([toPayoutTarget(slip)])}
+                                                className="h-7 text-xs rounded-lg px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                                            >
+                                                Paid
+                                            </Button>
+                                        )}
                                         <Button
                                             variant="ghost"
                                             size="sm"
@@ -370,100 +617,267 @@ export default function SalaryHubPage() {
             </Card>
 
             {/* Slip Detail & Print Modal */}
-            <Dialog open={Boolean(activeSlip)} onOpenChange={(open) => !open && setActiveSlip(null)}>
-                <DialogContent className="max-w-md rounded-2xl">
-                    <DialogHeader>
-                        <DialogTitle className="text-base font-bold flex items-center gap-2">
-                            <DollarSign className="h-4 w-4 text-primary" /> Salary Slip Details
-                        </DialogTitle>
-                        <DialogDescription className="text-xs text-muted-foreground">
-                            Month {activeSlip?.month}, {activeSlip?.year} • Reference: {activeSlip?.id?.slice(0, 8)}
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    {activeSlip && (
-                        <div className="space-y-4 py-2 text-xs">
-                            <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between">
-                                <div>
-                                    <p className="font-bold text-foreground">
-                                        {activeSlip.teacher?.account?.firstName} {activeSlip.teacher?.account?.lastName}
-                                    </p>
-                                    <p className="text-[11px] text-muted-foreground">
-                                        {activeSlip.teacher?.designation || "Faculty"} • {activeSlip.teacher?.department}
-                                    </p>
-                                </div>
-                                <Badge className={activeSlip.paymentStatus === "paid" ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}>
-                                    {activeSlip.paymentStatus?.toUpperCase()}
-                                </Badge>
-                            </div>
-
-                            <div className="space-y-2 border-t border-b border-border/60 py-3">
-                                <div className="flex justify-between">
-                                    <span className="text-muted-foreground">Base Salary</span>
-                                    <span className="font-semibold text-foreground">${Number(activeSlip.baseSalary || 0).toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span className="text-muted-foreground">Allowances</span>
-                                    <span className="font-semibold text-emerald-600">+${Number(activeSlip.totalAllowances || 0).toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span className="text-muted-foreground">Deductions</span>
-                                    <span className="font-semibold text-rose-600">-${Number(activeSlip.totalDeductions || 0).toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between pt-2 border-t border-border font-bold text-sm">
-                                    <span>Net Payable</span>
-                                    <span className="text-primary">${Number(activeSlip.netSalary || 0).toLocaleString()}</span>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    <DialogFooter className="flex items-center justify-between sm:justify-between">
-                        <div className="flex items-center gap-2">
+            <ResponsiveModal
+                open={Boolean(activeSlip)}
+                onOpenChange={(open) => !open && setActiveSlip(null)}
+                title={
+                    <span className="flex items-center gap-2">
+                        <DollarSign className="h-4 w-4 text-primary shrink-0" />
+                        <span>Salary Slip Details</span>
+                    </span>
+                }
+                description={
+                    activeSlip
+                        ? `Month ${activeSlip.month}, ${activeSlip.year} • Reference: ${activeSlip.id?.slice(0, 8)}`
+                        : undefined
+                }
+                maxWidth="sm:max-w-xl"
+                footer={
+                    <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                             <Button
+                                type="button"
                                 variant="outline"
                                 size="sm"
                                 onClick={() => window.print()}
-                                className="rounded-xl text-xs gap-1.5"
+                                className="h-9 rounded-xl text-xs gap-1.5"
                             >
                                 <Printer className="h-3.5 w-3.5" /> Print
                             </Button>
                             {activeSlip && (
                                 <Button
+                                    type="button"
                                     variant="outline"
                                     size="sm"
                                     disabled={isReadOnly || emailSlipMutation.isPending}
                                     onClick={() => emailSlipMutation.mutate(activeSlip.id)}
-                                    className="rounded-xl text-xs gap-1.5"
+                                    className="h-9 rounded-xl text-xs gap-1.5"
                                 >
                                     {emailSlipMutation.isPending ? (
                                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                     ) : (
                                         <Mail className="h-3.5 w-3.5" />
                                     )}
-                                    Email Salary Slip
+                                    Email Slip
                                 </Button>
                             )}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            {activeSlip?.paymentStatus !== "paid" && !isReadOnly && (
+                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setActiveSlip(null)}
+                                className="h-9 rounded-xl text-xs"
+                            >
+                                Close
+                            </Button>
+                            {activeSlip && activeSlip.paymentStatus !== "paid" && !isReadOnly && (
                                 <Button
+                                    type="button"
                                     size="sm"
-                                    onClick={() => activeSlip && statusMutation.mutate({ slipId: activeSlip.id, status: "paid" })}
-                                    disabled={statusMutation.isPending}
-                                    className="rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 font-bold"
+                                    onClick={() => openPayoutForSlips([toPayoutTarget(activeSlip)])}
+                                    className="h-9 rounded-xl text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                                 >
                                     Mark as Paid
                                 </Button>
                             )}
-                            <Button variant="ghost" size="sm" onClick={() => setActiveSlip(null)} className="rounded-xl text-xs">
-                                Close
-                            </Button>
                         </div>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                    </div>
+                }
+            >
+                {activeSlip && (
+                    <div
+                        data-printable-document
+                        className="space-y-4 text-xs print:bg-white print:text-slate-900 print:p-6"
+                    >
+                        <div className="hidden print:block text-center border-b border-slate-300 pb-3">
+                            <h2 className="text-lg font-bold text-slate-900">Official Salary Slip</h2>
+                            <p className="text-xs text-slate-600">
+                                Period: {String(activeSlip.month).padStart(2, "0")}/{activeSlip.year} • Ref: {activeSlip.id.slice(0, 8)}
+                            </p>
+                        </div>
+
+                        {/* Employee & Bank Summary Card */}
+                        <div className="p-3.5 sm:p-4 rounded-xl bg-muted/40 border border-border/70 space-y-3 print:bg-slate-50 print:border-slate-300">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p className="font-bold text-sm sm:text-base text-foreground print:text-slate-900 truncate">
+                                        {activeSlip.teacher?.account?.firstName} {activeSlip.teacher?.account?.lastName}
+                                    </p>
+                                    <p className="text-[11px] text-muted-foreground print:text-slate-600">
+                                        {activeSlip.teacher?.designation || "Faculty"} • {activeSlip.teacher?.department || "General"}
+                                    </p>
+                                </div>
+                                <Badge
+                                    className={
+                                        activeSlip.paymentStatus === "paid"
+                                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 shrink-0"
+                                            : "bg-amber-500/10 text-amber-600 border-amber-500/20 shrink-0"
+                                    }
+                                >
+                                    {activeSlip.paymentStatus?.toUpperCase()}
+                                </Badge>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 pt-2.5 border-t border-border/50 text-[11px]">
+                                <div className="flex items-center justify-between sm:block">
+                                    <span className="text-muted-foreground">Teacher ID: </span>
+                                    <span className="font-mono font-semibold text-foreground">{activeSlip.teacher?.teacherId || "—"}</span>
+                                </div>
+                                <div className="flex items-center justify-between sm:block">
+                                    <span className="text-muted-foreground">Emp No: </span>
+                                    <span className="font-mono font-semibold text-foreground">{activeSlip.teacher?.employeeNumber || "—"}</span>
+                                </div>
+                                <div className="sm:col-span-2 flex items-center justify-between sm:block gap-2">
+                                    <span className="text-muted-foreground shrink-0">Email: </span>
+                                    <span className="font-medium text-foreground break-all">{activeSlip.teacher?.account?.email || "—"}</span>
+                                </div>
+                                <div className="flex items-center justify-between sm:block">
+                                    <span className="text-muted-foreground">Bank: </span>
+                                    <span className="font-medium text-foreground">{activeSlip.bankName || activeSlip.teacher?.bankName || "—"}</span>
+                                </div>
+                                <div className="flex items-center justify-between sm:block">
+                                    <span className="text-muted-foreground">Branch: </span>
+                                    <span className="font-medium text-foreground">{activeSlip.teacher?.bankBranch || "—"}</span>
+                                </div>
+                                <div className="flex items-center justify-between sm:block">
+                                    <span className="text-muted-foreground">Account No: </span>
+                                    <span className="font-mono font-semibold text-foreground">{activeSlip.accountNumber || activeSlip.teacher?.accountNumber || "—"}</span>
+                                </div>
+                                <div className="flex items-center justify-between sm:block">
+                                    <span className="text-muted-foreground">IFSC Code: </span>
+                                    <span className="font-mono font-semibold text-foreground">{activeSlip.ifscCode || activeSlip.teacher?.ifscCode || "—"}</span>
+                                </div>
+                                {activeSlip.paymentDate && (
+                                    <div className="sm:col-span-2 flex items-center justify-between sm:block">
+                                        <span className="text-muted-foreground">Payment Date: </span>
+                                        <span className="font-mono font-medium text-foreground">{activeSlip.paymentDate}</span>
+                                    </div>
+                                )}
+                                {activeSlip.paidFromAccount?.bankName && (
+                                    <div className="sm:col-span-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-2 text-[11px]">
+                                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Paid From: </span>
+                                        <span className="font-semibold text-foreground">
+                                            {activeSlip.paidFromAccount.accountHolderName
+                                                ? `${activeSlip.paidFromAccount.accountHolderName} / `
+                                                : ""}
+                                            {activeSlip.paidFromAccount.bankName} ({activeSlip.paidFromAccount.maskedAccountNumber || "••••"})
+                                            {activeSlip.paidFromAccount.ifscCode ? ` • ${activeSlip.paidFromAccount.ifscCode}` : ""}
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Attendance Strip */}
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 rounded-xl border border-border/60 bg-card p-3 text-center text-[11px] print:border-slate-300">
+                            <div>
+                                <p className="text-muted-foreground">Working</p>
+                                <p className="font-bold text-foreground tabular-nums">{activeSlip.totalWorkingDays ?? 0}</p>
+                            </div>
+                            <div>
+                                <p className="text-muted-foreground">Present</p>
+                                <p className="font-bold text-emerald-600 tabular-nums">{activeSlip.presentDays ?? 0}</p>
+                            </div>
+                            <div>
+                                <p className="text-muted-foreground">Half</p>
+                                <p className="font-bold text-foreground tabular-nums">{activeSlip.halfDays ?? 0}</p>
+                            </div>
+                            <div>
+                                <p className="text-muted-foreground">Leave</p>
+                                <p className="font-bold text-amber-600 tabular-nums">{activeSlip.leaveDays ?? 0}</p>
+                            </div>
+                            <div>
+                                <p className="text-muted-foreground">Absent</p>
+                                <p className="font-bold text-rose-600 tabular-nums">{activeSlip.absentDays ?? 0}</p>
+                            </div>
+                        </div>
+
+                        {/* Earnings & Deductions Breakdown */}
+                        <div className="rounded-xl border border-border/60 divide-y divide-border/60 overflow-hidden print:border-slate-300">
+                            <div className="p-3.5 space-y-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                    Earnings &amp; Deductions
+                                </p>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Base / Basic Salary</span>
+                                    <span className="font-semibold text-foreground tabular-nums print:text-slate-900">
+                                        ₹{Number(activeSlip.basicSalary ?? activeSlip.baseSalary ?? 0).toLocaleString("en-IN")}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Gross Earnings</span>
+                                    <span className="font-semibold text-emerald-600 tabular-nums">
+                                        ₹{Number(activeSlip.grossSalary ?? activeSlip.baseSalary ?? 0).toLocaleString("en-IN")}
+                                    </span>
+                                </div>
+                                {Number(activeSlip.absentDeduction || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">Absent Deduction</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.absentDeduction).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                {Number(activeSlip.unpaidLeaveDeduction || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">Unpaid Leave Deduction</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.unpaidLeaveDeduction).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                {Number(activeSlip.pfDeduction || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">Provident Fund (PF)</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.pfDeduction).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                {Number(activeSlip.esiDeduction || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">ESI</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.esiDeduction).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                {Number(activeSlip.professionalTax || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">Professional Tax (PT)</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.professionalTax).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                {Number(activeSlip.tdsDeduction || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">TDS</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.tdsDeduction).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                {Number(activeSlip.otherDeductions || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-muted-foreground">Other Deductions</span>
+                                        <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.otherDeductions).toLocaleString("en-IN")}</span>
+                                    </div>
+                                )}
+                                <div className="flex justify-between pt-1">
+                                    <span className="text-muted-foreground font-medium">Total Deductions</span>
+                                    <span className="font-semibold text-rose-600 tabular-nums">-₹{Number(activeSlip.totalDeductions || 0).toLocaleString("en-IN")}</span>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center justify-between bg-muted/30 px-3.5 py-3 font-bold text-sm">
+                                <span className="text-foreground">Net Payable</span>
+                                <span className="text-primary text-base font-extrabold tabular-nums">
+                                    ₹{Number(activeSlip.netSalary || 0).toLocaleString("en-IN")}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="flex justify-end pt-4 pb-1 text-[11px] text-muted-foreground print:text-slate-700">
+                            <div className="w-44 text-center">
+                                <div className="h-9 border-b border-dashed border-border/80 print:border-slate-400" />
+                                <p className="mt-1.5 font-semibold">Authorized Signatory</p>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </ResponsiveModal>
 
             {/* Generate Salary Slip Modal */}
             <Dialog open={generateOpen} onOpenChange={setGenerateOpen}>
@@ -539,7 +953,7 @@ export default function SalaryHubPage() {
                             {generateBatchMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
                             Generate All ({teachersList.length})
                         </Button>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <Button variant="ghost" size="sm" onClick={() => setGenerateOpen(false)} className="rounded-xl text-xs">
                                 Cancel
                             </Button>
@@ -556,6 +970,24 @@ export default function SalaryHubPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <StatutoryConfigDialog open={statutoryOpen} onOpenChange={setStatutoryOpen} />
+
+            <SalaryRevisionDialog
+                open={revisionOpen}
+                onOpenChange={setRevisionOpen}
+                teachers={teachersList}
+            />
+
+            <MarkSalaryPaidDialog
+                open={markPaidOpen}
+                onOpenChange={setMarkPaidOpen}
+                slips={payoutTargets}
+                onSuccessPaid={() => {
+                    setActiveSlip(null);
+                    setSelectedSlipIds([]);
+                }}
+            />
         </div>
     );
 }

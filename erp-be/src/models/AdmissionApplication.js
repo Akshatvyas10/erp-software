@@ -63,7 +63,39 @@ const AdmissionApplication = sequelize.define(
             comment: 'Key-value mapping of custom field responses',
         },
 
-        // --- System / Status ---
+        // --- System / Status & Admission Fee ---
+        admissionFeeAmount: {
+            type: DataTypes.DECIMAL(10, 2),
+            allowNull: false,
+            defaultValue: 0,
+            field: 'admission_fee_amount',
+        },
+        admissionFeeStatus: {
+            type: DataTypes.ENUM('PENDING', 'PAID', 'WAIVED'),
+            allowNull: false,
+            defaultValue: 'PENDING',
+            field: 'admission_fee_status',
+        },
+        admissionFeePaidAt: {
+            type: DataTypes.DATE,
+            allowNull: true,
+            field: 'admission_fee_paid_at',
+        },
+        admissionFeeMode: {
+            type: DataTypes.STRING(40),
+            allowNull: true,
+            field: 'admission_fee_mode',
+        },
+        admissionFeeRef: {
+            type: DataTypes.STRING(100),
+            allowNull: true,
+            field: 'admission_fee_ref',
+        },
+        convertedStudentId: {
+            type: DataTypes.UUID,
+            allowNull: true,
+            field: 'converted_student_id',
+        },
         status: {
             type: DataTypes.ENUM('Pending', 'Admitted', 'Rejected'),
             allowNull: false,

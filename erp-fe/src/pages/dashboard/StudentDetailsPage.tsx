@@ -21,9 +21,12 @@ import { cn } from "@/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
+import { StudentSiblingsCard } from "@/features/students/components/StudentSiblingsCard";
 import AccessDenied from "@/components/auth/AccessDenied";
 import AdmissionFormDialog from "./AdmissionFormDialog";
-import type { Student, StudentStatus, TransportMode, FeeQuota, StudentAcademicHistory, PromotionLogRecord } from "@/types/erp";
+import type { Student, StudentStatus, TransportMode, StudentAcademicHistory, PromotionLogRecord } from "@/types/erp";
+import { getQuotaLabel } from "@/constants/quotas";
 import { SectionCard, DetailRow } from "@/components/shared/DetailCards";
 import { ProfilePageSkeleton } from "@/components/common/skeletons/ProfilePageSkeleton";
 import { useNavigate, useParams } from "react-router-dom";
@@ -43,13 +46,6 @@ const TRANSPORT_LABEL: Record<TransportMode, string> = {
     SCHOOL_BUS: "School Bus",
     PRIVATE_TRANSPORT: "Private Transport",
     WALKER: "Walker",
-};
-
-const FEE_LABEL: Record<FeeQuota, string> = {
-    REGULAR: "Regular",
-    STAFF_CHILD: "Staff Child",
-    SCHOLARSHIP_HALF: "Scholarship (50%)",
-    SCHOLARSHIP_FULL: "Full Scholarship",
 };
 
 const BLOOD_COLORS: Record<string, string> = {
@@ -750,6 +746,7 @@ export default function StudentDetailsPage() {
     const navigate = useNavigate();
     const qc = useQueryClient();
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
 
     const [editOpen, setEditOpen] = useState(false);
     const [downloadingTc, setDownloadingTc] = useState(false);
@@ -938,7 +935,7 @@ export default function StudentDetailsPage() {
                                 {downloadingTc ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                                 Download TC
                             </Button>
-                            {can("students", "update") && (
+                            {!isReadOnly && can("students", "update") && (
                                 <Button
                                     onClick={() => setEditOpen(true)}
                                     className="gap-2 h-10 px-5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold shadow-md
@@ -1007,7 +1004,7 @@ export default function StudentDetailsPage() {
                         />
                         <DetailRow
                             icon={BadgeDollarSign} label="Fee Quota"
-                            value={FEE_LABEL[student.feeQuota]}
+                            value={getQuotaLabel(student.feeQuota)}
                         />
                         {student.transferCertificateUrl && (
                             <DetailRow
@@ -1047,6 +1044,12 @@ export default function StudentDetailsPage() {
                             )}
                         </div>
                     </SectionCard>
+                    <div className="mt-4">
+                        <StudentSiblingsCard
+                            studentId={student.id}
+                            canEdit={!isReadOnly && can("students", "update")}
+                        />
+                    </div>
                 </div>
 
                 {/* ── 4. Emergency & Medical ─────────────────────────────────── */}

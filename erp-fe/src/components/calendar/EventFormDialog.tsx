@@ -3,9 +3,12 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarIcon } from 'lucide-react';
+import { CalendarIcon, Mail, MessageSquare } from 'lucide-react';
+import { getSchoolConfig } from '@/features/school-config/api/schoolConfigApi';
+import { Switch } from '../ui/switch';
 import { format } from 'date-fns';
 import { cn } from '../../lib/utils';
+import { parseSessionDateParts } from '@/utils/academicSession';
 import { Button } from '../ui/button';
 import { Calendar } from '../ui/calendar';
 import { ResponsiveModal } from '../common/ResponsiveModal';
@@ -43,6 +46,10 @@ const baseSchema = z.object({
     status: z.enum(['DRAFT', 'PUBLISHED', 'CANCELLED']),
     targetAudience: z.enum(['ALL', 'STAFF', 'STUDENTS', 'CLASS']),
     targetClassId: z.string().uuid().optional(),
+    sendSms: z.boolean().optional(),
+    sendEmail: z.boolean().optional(),
+    scheduleNotification: z.boolean().optional(),
+    scheduledTime: z.string().optional(),
 });
 
 const formSchema = baseSchema.refine(data => data.startDate <= data.endDate, {
@@ -64,6 +71,16 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
     const { can } = usePermissions();
     const canManageEvents = can('events', 'manage');
     const { data: classrooms } = useClassrooms();
+    const { data: schoolConfig } = useQuery({
+        queryKey: ['schoolConfig'],
+        queryFn: getSchoolConfig,
+        staleTime: 5 * 60 * 1000,
+    });
+    const isGlobalSmsEnabled = schoolConfig?.smsEnabled ?? false;
+    const isGlobalEmailEnabled = schoolConfig?.emailEnabled !== false;
+    const calendarFeature = schoolConfig?.notificationFeatureToggles?.CALENDAR_EVENTS;
+    const canSendCalendarSms = isGlobalSmsEnabled && (calendarFeature ? calendarFeature.sms !== false : true);
+    const canSendCalendarEmail = isGlobalEmailEnabled && (calendarFeature ? calendarFeature.email !== false : true);
     const [isStartDateOpen, setIsStartDateOpen] = useState(false);
     const [isEndDateOpen, setIsEndDateOpen] = useState(false);
 
@@ -91,22 +108,35 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
             status: 'DRAFT',
             targetAudience: !canManageEvents ? 'CLASS' : 'ALL',
             targetClassId: undefined,
+            sendSms: false,
+            sendEmail: true,
+            scheduleNotification: false,
+            scheduledTime: '10:00',
         },
     });
 
     useEffect(() => {
+        const parseEventDate = (raw?: string) => {
+            const parts = parseSessionDateParts(raw);
+            return parts ? new Date(parts.year, parts.monthIndex, parts.day) : (raw ? new Date(raw) : new Date());
+        };
+
         if (event && open) {
             form.reset({
-                title: event.title,
-                type: event.type,
-                startDate: new Date(event.start_date),
-                endDate: new Date(event.end_date),
+                title: event.title || '',
+                type: event.type || 'EVENT',
+                startDate: parseEventDate(event.start_date),
+                endDate: parseEventDate(event.end_date),
                 dayType: event.day_type || 'FULL_DAY',
                 location: event.location || '',
                 description: event.description || '',
-                status: event.status,
-                targetAudience: event.target_audience,
+                status: event.status || 'DRAFT',
+                targetAudience: event.target_audience || (!canManageEvents ? 'CLASS' : 'ALL'),
                 targetClassId: event.target_class_id || undefined,
+                sendSms: event.send_sms ?? false,
+                sendEmail: event.send_email ?? true,
+                scheduleNotification: false,
+                scheduledTime: '10:00',
             });
         } else if (open) {
             const defaultDate = initialDate || new Date();
@@ -121,11 +151,25 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                 status: 'DRAFT',
                 targetAudience: !canManageEvents ? 'CLASS' : 'ALL',
                 targetClassId: undefined,
+                sendSms: false,
+                sendEmail: true,
+                scheduleNotification: false,
+                scheduledTime: '10:00',
             });
         }
     }, [event, initialDate, open, form, canManageEvents]);
 
     const targetAudience = useWatch({ control: form.control, name: "targetAudience" });
+    const watchSendEmail = useWatch({ control: form.control, name: "sendEmail" });
+    const watchSendSms = useWatch({ control: form.control, name: "sendSms" });
+    const watchStatus = useWatch({ control: form.control, name: "status" });
+    const watchScheduleNotification = useWatch({ control: form.control, name: "scheduleNotification" });
+    const watchScheduledTime = useWatch({ control: form.control, name: "scheduledTime" });
+
+    const activeChannels: string[] = [];
+    if (canSendCalendarEmail && watchSendEmail) activeChannels.push('Email');
+    if (canSendCalendarSms && watchSendSms) activeChannels.push('SMS');
+    const channelDisclosure = activeChannels.length > 0 ? activeChannels.join(' + ') : 'None (No notifications will be sent)';
 
     const handleSubmit = (values: EventFormValues) => {
         // Enforce teacher constraints dynamically before submit
@@ -135,6 +179,14 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
         if (!canManageEvents) {
             finalStatus = 'DRAFT';
             finalAudience = 'CLASS';
+        }
+
+        let scheduledIso: string | null = null;
+        if (values.scheduleNotification && values.startDate) {
+            const [hh, mm] = (values.scheduledTime || '10:00').split(':').map(Number);
+            const dt = new Date(values.startDate);
+            dt.setHours(Number.isFinite(hh) ? hh : 10, Number.isFinite(mm) ? mm : 0, 0, 0);
+            scheduledIso = dt.toISOString();
         }
 
         onSubmit({
@@ -148,6 +200,9 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
             status: finalStatus,
             target_audience: finalAudience,
             target_class_id: values.targetClassId || undefined,
+            send_sms: Boolean(values.sendSms),
+            send_email: values.sendEmail !== false,
+            scheduled_for: scheduledIso,
         });
         onOpenChange(false);
     };
@@ -158,10 +213,29 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
             onOpenChange={onOpenChange}
             title={event ? 'Edit Event' : 'Create Event'}
             description="Specify the schedule, type, audience, and details."
-            maxWidth="sm:max-w-xl"
+            maxWidth="sm:max-w-lg lg:max-w-xl"
+            footer={
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full sm:w-auto transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        onClick={() => onOpenChange(false)}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        form="event-form"
+                        className="w-full sm:w-auto transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                        {event ? 'Save Changes' : 'Create Event'}
+                    </Button>
+                </div>
+            }
         >
             <Form {...form}>
-                <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6 sm:space-y-8">
+                <form id="event-form" onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6 sm:space-y-8">
                         {/* BASIC INFORMATION */}
                         <div className="space-y-3 sm:space-y-4">
                             <h3 className="text-lg sm:text-xl font-semibold text-foreground border-b border-border pb-2">Basic Information</h3>
@@ -185,7 +259,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                     render={({ field }) => (
                                         <FormItem>
                                             <FormLabel>Event Type</FormLabel>
-                                            <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                            <Select onValueChange={field.onChange} value={field.value}>
                                                 <FormControl>
                                                     <SelectTrigger>
                                                         <SelectValue placeholder="Select type" />
@@ -214,7 +288,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                     render={({ field }) => (
                                         <FormItem className="flex flex-col">
                                             <FormLabel>Start Date</FormLabel>
-                                            <Popover modal={true} open={isStartDateOpen} onOpenChange={setIsStartDateOpen}>
+                                            <Popover modal={false} open={isStartDateOpen} onOpenChange={setIsStartDateOpen}>
                                                 <PopoverTrigger asChild>
                                                     <FormControl>
                                                         <Button
@@ -250,7 +324,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                     render={({ field }) => (
                                         <FormItem className="flex flex-col">
                                             <FormLabel>End Date</FormLabel>
-                                            <Popover modal={true} open={isEndDateOpen} onOpenChange={setIsEndDateOpen}>
+                                            <Popover modal={false} open={isEndDateOpen} onOpenChange={setIsEndDateOpen}>
                                                 <PopoverTrigger asChild>
                                                     <FormControl>
                                                         <Button
@@ -296,7 +370,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                         <FormControl>
                                             <RadioGroup
                                                 onValueChange={field.onChange}
-                                                defaultValue={field.value}
+                                                value={field.value}
                                                 className="flex flex-col sm:flex-row flex-wrap gap-4 sm:gap-6"
                                             >
                                                 <FormItem className="flex items-center space-x-2 space-y-0">
@@ -383,7 +457,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                         render={({ field }) => (
                                             <FormItem>
                                                 <FormLabel>Target Audience</FormLabel>
-                                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                                <Select onValueChange={field.onChange} value={field.value}>
                                                     <FormControl>
                                                         <SelectTrigger>
                                                             <SelectValue placeholder="Select audience" />
@@ -409,7 +483,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                         render={({ field }) => (
                                             <FormItem>
                                                 <FormLabel>Select Class</FormLabel>
-                                                <Select onValueChange={field.onChange} defaultValue={field.value || ""}>
+                                                <Select onValueChange={field.onChange} value={field.value || ""}>
                                                     <FormControl>
                                                         <SelectTrigger>
                                                             <SelectValue placeholder="Select a class" />
@@ -436,7 +510,7 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                         render={({ field }) => (
                                             <FormItem>
                                                 <FormLabel>Status</FormLabel>
-                                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                                <Select onValueChange={field.onChange} value={field.value}>
                                                     <FormControl>
                                                         <SelectTrigger>
                                                             <SelectValue placeholder="Select status" />
@@ -453,17 +527,120 @@ export function EventFormDialog({ open, onOpenChange, event, initialDate, onSubm
                                         )}
                                     />
                                 )}
+
+                                {canManageEvents && (
+                                    <div className="space-y-3">
+                                        <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                                            <div>
+                                                <span className="font-medium text-foreground">Delivery Channel: </span>
+                                                <span className="font-semibold text-primary">{channelDisclosure}</span>
+                                                {watchStatus !== 'PUBLISHED' && (
+                                                    <span className="ml-1 text-muted-foreground">
+                                                        (Dispatched only when status is Published)
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div>
+                                                <span className="font-medium text-foreground">Timing: </span>
+                                                <span className="text-muted-foreground">
+                                                    {watchScheduleNotification
+                                                        ? `Scheduled for Event Start Date at ${watchScheduledTime || '10:00'} IST`
+                                                        : 'Immediate on Publish'}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 shadow-xs">
+                                            <FormField
+                                                control={form.control}
+                                                name="scheduleNotification"
+                                                render={({ field }) => (
+                                                    <FormItem className="flex items-center gap-2 space-y-0">
+                                                        <FormControl>
+                                                            <Switch
+                                                                checked={Boolean(field.value)}
+                                                                onCheckedChange={field.onChange}
+                                                            />
+                                                        </FormControl>
+                                                        <FormLabel className="text-xs font-medium">
+                                                            Schedule Notification Time (IST)
+                                                        </FormLabel>
+                                                    </FormItem>
+                                                )}
+                                            />
+                                            {watchScheduleNotification && (
+                                                <FormField
+                                                    control={form.control}
+                                                    name="scheduledTime"
+                                                    render={({ field }) => (
+                                                        <FormItem className="space-y-0">
+                                                            <FormControl>
+                                                                <Input type="time" className="h-8 w-32 text-xs" {...field} />
+                                                            </FormControl>
+                                                        </FormItem>
+                                                    )}
+                                                />
+                                            )}
+                                        </div>
+
+                                        <FormField
+                                            control={form.control}
+                                            name="sendEmail"
+                                            render={({ field }) => (
+                                                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+                                                    <div className="space-y-0.5 pr-3">
+                                                        <FormLabel className="flex items-center gap-1.5 text-sm font-medium">
+                                                            <Mail className="h-4 w-4 text-primary" />
+                                                            Send Email Alert to Target Audience
+                                                        </FormLabel>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {canSendCalendarEmail
+                                                                ? 'Dispatches Email to the selected target audience when Published.'
+                                                                : 'Email for Calendar Events is currently OFF in School Config.'}
+                                                        </p>
+                                                    </div>
+                                                    <FormControl>
+                                                        <Switch
+                                                            checked={Boolean(field.value)}
+                                                            onCheckedChange={field.onChange}
+                                                            disabled={!canSendCalendarEmail}
+                                                        />
+                                                    </FormControl>
+                                                </FormItem>
+                                            )}
+                                        />
+
+                                        <FormField
+                                            control={form.control}
+                                            name="sendSms"
+                                            render={({ field }) => (
+                                                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-xs">
+                                                    <div className="space-y-0.5 pr-3">
+                                                        <FormLabel className="flex items-center gap-1.5 text-sm font-medium">
+                                                            <MessageSquare className="h-4 w-4 text-primary" />
+                                                            Send SMS Alert to Target Audience
+                                                        </FormLabel>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {canSendCalendarSms
+                                                                ? 'Dispatches SMS to the selected target audience when Published.'
+                                                                : 'SMS for Calendar Events is currently OFF in School Config.'}
+                                                        </p>
+                                                    </div>
+                                                    <FormControl>
+                                                        <Switch
+                                                            checked={Boolean(field.value)}
+                                                            onCheckedChange={field.onChange}
+                                                            disabled={!canSendCalendarSms}
+                                                        />
+                                                    </FormControl>
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </div>
+                                )}
                             </div>
                         </div>
 
-                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:space-x-2 pt-4 sm:pt-6 border-t border-border mt-6">
-                            <Button type="button" variant="outline" className="w-full sm:w-auto transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => onOpenChange(false)}>
-                                Cancel
-                            </Button>
-                            <Button type="submit" className="w-full sm:w-auto transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                                {event ? 'Save Changes' : 'Create Event'}
-                            </Button>
-                        </div>
                     </form>
                 </Form>
         </ResponsiveModal>

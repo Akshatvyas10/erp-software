@@ -2,6 +2,7 @@
 
 import { DataTypes } from 'sequelize';
 import sequelize from '../config/database.js';
+import { STUDENT_FEE_QUOTAS, STUDENT_FEE_QUOTA } from '../constants/quotas.js';
 
 const Student = sequelize.define(
     'Student',
@@ -113,9 +114,9 @@ const Student = sequelize.define(
             unique: true,
         },
         feeQuota: {
-            type: DataTypes.ENUM('REGULAR', 'STAFF_CHILD', 'SCHOLARSHIP_HALF', 'SCHOLARSHIP_FULL'),
+            type: DataTypes.ENUM(...STUDENT_FEE_QUOTAS),
             allowNull: false,
-            defaultValue: 'REGULAR',
+            defaultValue: STUDENT_FEE_QUOTA.REGULAR,
         },
         feeAdvanceCredit: {
             type: DataTypes.DECIMAL(10, 2),

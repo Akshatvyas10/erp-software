@@ -24,6 +24,8 @@ router.post('/generate', requireRole('admin', 'super_admin'), generateForm);
 router.get('/', requireRole('admin', 'super_admin', 'teacher', 'staff'), listApplications);
 router.get('/forms', requireRole('admin', 'super_admin', 'teacher', 'staff'), listForms);
 router.patch('/:id/status', requireRole('admin', 'super_admin'), updateApplicationStatus);
+router.post('/:id/collect-fee', requireRole('admin', 'super_admin', 'accountant'), admissionController.collectFee);
+router.post('/:id/convert', requireRole('admin', 'super_admin'), admissionController.convertOneClick);
 router.get('/forms/classroom/:classroomId', requireRole('admin', 'super_admin', 'teacher', 'staff'), getFormByClassroom);
 router.patch('/forms/bulk-toggle-status', requireRole('admin', 'super_admin'), admissionController.bulkToggleFormStatus);
 router.patch('/forms/:id/toggle-status', requireRole('admin', 'super_admin'), admissionController.toggleFormStatus);

@@ -32,6 +32,7 @@ import {
 
 import api from "@/lib/api";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import PermissionGate from "@/components/auth/PermissionGate";
 import AccessDenied from "@/components/auth/AccessDenied";
 import type { Student, StudentStatus, Classroom } from "@/types/erp";
@@ -39,6 +40,8 @@ import AdmissionFormDialog from "./AdmissionFormDialog";
 import { useDebounce } from "@/hooks/use-debounce";
 import { BulkIdCardPrintDialog } from "@/features/school-config/components/templates/BulkIdCardPrintDialog";
 import { useGenerateStudentCards, type StudentCardItem } from "@/features/school-config/api/idCardApi";
+import { BulkImportDialog } from "@/features/import/components/BulkImportDialog";
+import { Upload } from "lucide-react";
 
 // Reusable Components
 import { DataTable, type Column } from "@/components/common/DataTable";
@@ -87,6 +90,7 @@ const fetchClassrooms = async (): Promise<Classroom[]> => {
 
 export default function StudentDirectory() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const navigate = useNavigate();
     const qc = useQueryClient();
 
@@ -101,6 +105,7 @@ export default function StudentDirectory() {
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
     const [idCardDialogOpen, setIdCardDialogOpen] = useState(false);
+    const [bulkImportOpen, setBulkImportOpen] = useState(false);
     const [generatedIdCardPayload, setGeneratedIdCardPayload] = useState<{
         template: DocumentTemplateItem | null;
         cards: StudentCardItem[];
@@ -162,8 +167,8 @@ export default function StudentDirectory() {
 
     const students = data?.students ?? [];
     const pagination = data?.pagination ?? { total: 0, page: 1, limit: 15, pages: 1 };
-    const canEdit = can("students", "update");
-    const canDelete = can("students", "delete");
+    const canEdit = !isReadOnly && can("students", "update");
+    const canDelete = !isReadOnly && can("students", "delete");
 
     const columns: Column<Student>[] = [
         {
@@ -415,17 +420,26 @@ export default function StudentDirectory() {
                         : "Print All ID Cards"}
                 </Button>
 
-                <PermissionGate resource="students" action="create">
-                    <Button
-                        className="gap-2 h-10 px-4 rounded-xl font-semibold shadow-sm"
-                        onClick={() => {
-                            setEditTarget(null);
-                            setFormOpen(true);
-                        }}
-                    >
-                        <Plus className="h-4 w-4" /> Add Student
-                    </Button>
-                </PermissionGate>
+                {!isReadOnly && (
+                    <PermissionGate resource="students" action="create">
+                        <Button
+                            variant="outline"
+                            className="gap-2 h-10 px-3.5 rounded-xl text-xs font-semibold shadow-xs"
+                            onClick={() => setBulkImportOpen(true)}
+                        >
+                            <Upload className="h-4 w-4" /> Bulk Import
+                        </Button>
+                        <Button
+                            className="gap-2 h-10 px-4 rounded-xl font-semibold shadow-sm"
+                            onClick={() => {
+                                setEditTarget(null);
+                                setFormOpen(true);
+                            }}
+                        >
+                            <Plus className="h-4 w-4" /> Add Student
+                        </Button>
+                    </PermissionGate>
+                )}
             </PageHeader>
 
             {/* Filter and Search Bar */}
@@ -448,7 +462,7 @@ export default function StudentDirectory() {
                         <Button
                             variant={showFilters ? "default" : "outline"}
                             size="sm"
-                            className="h-10 px-3.5 rounded-xl gap-2 text-xs"
+                            className="h-10 px-3.5 rounded-xl gap-2 text-xs w-full sm:w-auto"
                             onClick={() => setShowFilters(!showFilters)}
                         >
                             <Filter className="h-3.5 w-3.5" />
@@ -477,7 +491,7 @@ export default function StudentDirectory() {
                                     setPage(1);
                                 }}
                             >
-                                <SelectTrigger className="h-9 rounded-xl text-xs bg-muted/40 border-border/60">
+                                <SelectTrigger className="h-10 sm:h-9 rounded-xl text-xs bg-muted/40 border-border/60">
                                     <SelectValue placeholder="All Statuses" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -496,7 +510,7 @@ export default function StudentDirectory() {
                                     setPage(1);
                                 }}
                             >
-                                <SelectTrigger className="h-9 rounded-xl text-xs bg-muted/40 border-border/60">
+                                <SelectTrigger className="h-10 sm:h-9 rounded-xl text-xs bg-muted/40 border-border/60">
                                     <SelectValue placeholder="All Classrooms" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -529,7 +543,7 @@ export default function StudentDirectory() {
                 emptyTitle="No students found"
                 emptyDescription="No student matches your current filter or search criteria."
                 emptyIcon={GraduationCap}
-                emptyActionLabel={can("students", "create") ? "Add First Student" : undefined}
+                emptyActionLabel={!isReadOnly && can("students", "create") ? "Add First Student" : undefined}
                 onEmptyAction={() => {
                     setEditTarget(null);
                     setFormOpen(true);
@@ -577,6 +591,11 @@ export default function StudentDirectory() {
                 cards={generatedIdCardPayload.cards}
                 isLoading={generateCardsMutation.isPending}
                 documentType="STUDENT_ID_CARD"
+            />
+            <BulkImportDialog
+                open={bulkImportOpen}
+                onOpenChange={setBulkImportOpen}
+                importType="students"
             />
         </motion.div>
     );

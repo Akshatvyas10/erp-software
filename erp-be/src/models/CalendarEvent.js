@@ -75,7 +75,19 @@ const CalendarEvent = sequelize.define('CalendarEvent', {
     is_auto_generated: {
         type: DataTypes.BOOLEAN,
         defaultValue: false,
-    }
+    },
+    sendSms: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+        field: 'send_sms',
+    },
+    sendEmail: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: true,
+        field: 'send_email',
+    },
 }, {
     tableName: 'calendar_events',
     timestamps: true,

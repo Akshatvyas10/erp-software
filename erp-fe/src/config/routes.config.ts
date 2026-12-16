@@ -63,6 +63,9 @@ export const APP_ROUTES: AppRouteDefinition[] = [
   { path: "/dashboard/fees", scope: "dashboard", permission: { resource: "fees", action: "read" } },
   { path: "/fees/management", scope: "dashboard", redirectTo: "/dashboard/fees" },
 
+  // Reports & Analytics
+  { path: "/dashboard/reports", scope: "dashboard", permission: { resource: "fees", action: "read" } },
+
   // Student / Parent Portal Routes
   { path: "/portal", scope: "portal" },
   { path: "/portal/timetable", scope: "portal" },

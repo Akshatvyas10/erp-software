@@ -147,20 +147,21 @@ export default function HomeworkFormDialog({ open, onOpenChange, homeworkId, def
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="w-[95vw] max-w-[600px] max-h-[90vh] overflow-y-auto sm:max-w-[600px] p-4 sm:p-6 border border-border/80 shadow-2xl rounded-2xl bg-card custom-scrollbar">
-                <DialogHeader>
+            <DialogContent className="flex flex-col w-[calc(100%-1.5rem)] max-w-[600px] sm:max-w-[600px] max-h-[90dvh] sm:max-h-[85vh] p-0 overflow-hidden border border-border/80 shadow-2xl rounded-2xl bg-card gap-0">
+                <DialogHeader className="shrink-0 border-b px-4 py-3.5 sm:px-6 sm:py-4 bg-muted/30">
                     <DialogTitle className="text-xl md:text-2xl font-extrabold tracking-tight text-primary">
                         {isEdit ? "Edit Homework" : "Assign New Homework"}
                     </DialogTitle>
                 </DialogHeader>
 
+                <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 custom-scrollbar">
                 {isEdit && isFetching ? (
                     <div className="flex justify-center py-10">
                         <Loader2 className="h-8 w-8 animate-spin text-purple-600" />
                     </div>
                 ) : (
                     <Form {...form}>
-                        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                        <form id="homework-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                             <FormField
                                 control={form.control}
                                 name="title"
@@ -307,32 +308,37 @@ export default function HomeworkFormDialog({ open, onOpenChange, homeworkId, def
                                 )}
                             />
 
-                            <div className="flex justify-end gap-3 pt-4 border-t border-border/40">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="h-10 px-6 rounded-xl font-semibold"
-                                    onClick={() => onOpenChange(false)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="submit"
-                                    variant="primary"
-                                    className="h-10 px-6 rounded-xl font-semibold gap-2 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                                    disabled={mutation.isPending}
-                                >
-                                    {mutation.isPending ? (
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                    ) : watchedStatus === "PUBLISHED" ? (
-                                        <><Send className="h-4 w-4" /> Publish</>
-                                    ) : (
-                                        <><Save className="h-4 w-4" /> Save as Draft</>
-                                    )}
-                                </Button>
-                            </div>
                         </form>
                     </Form>
+                )}
+                </div>
+
+                {!(isEdit && isFetching) && (
+                    <div className="shrink-0 border-t bg-background px-4 py-3 sm:px-6 sm:py-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full sm:w-auto h-10 px-6 rounded-xl font-semibold"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            form="homework-form"
+                            variant="primary"
+                            className="w-full sm:w-auto h-10 px-6 rounded-xl font-semibold gap-2 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                            disabled={mutation.isPending}
+                        >
+                            {mutation.isPending ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : watchedStatus === "PUBLISHED" ? (
+                                <><Send className="h-4 w-4" /> Publish</>
+                            ) : (
+                                <><Save className="h-4 w-4" /> Save as Draft</>
+                            )}
+                        </Button>
+                    </div>
                 )}
             </DialogContent>
         </Dialog>

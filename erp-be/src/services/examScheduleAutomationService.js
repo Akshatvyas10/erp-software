@@ -2,6 +2,11 @@
 import { Op } from 'sequelize';
 import db from '../models/index.js';
 import logger from '../utils/logger.js';
+import {
+    deriveFallbackAcademicYearName,
+    getSessionMonthCount,
+    resolveDateInSessionMonth,
+} from '../utils/academicSession.js';
 
 const {
     Classroom, ClassroomSubject, Subject, ExamSchedule, Exam,
@@ -47,19 +52,22 @@ export class ExamScheduleAutomationService {
         }
 
         // Determine active academic year
-        const effectiveAcademicYear = requestedYear || classroom.academicYear || '2026-2027';
         const yearRecord = await AcademicYear.findOne({
-            where: {
-                [Op.or]: [
-                    { name: effectiveAcademicYear },
-                    { isCurrent: true }
-                ]
-            }
+            where: requestedYear || classroom.academicYear
+                ? {
+                      [Op.or]: [
+                          { name: requestedYear || classroom.academicYear },
+                          { isCurrent: true },
+                      ],
+                  }
+                : { isCurrent: true },
+            order: [['isCurrent', 'DESC'], ['startDate', 'DESC']],
         });
 
+        const effectiveAcademicYear = requestedYear || classroom.academicYear || yearRecord?.name || deriveFallbackAcademicYearName();
         const academicYearName = yearRecord?.name || effectiveAcademicYear;
         const academicYearId = yearRecord?.id || null;
-        const sessionStartDate = yearRecord?.startDate ? new Date(yearRecord.startDate) : new Date();
+        const totalSessionMonths = getSessionMonthCount(yearRecord, 12);
 
         // Fetch Department Evaluation Rule
         const rule = await TestExamConfig.findOne({
@@ -87,15 +95,13 @@ export class ExamScheduleAutomationService {
         if (includeMajorExams && Array.isArray(rule.examTemplates) && rule.examTemplates.length > 0) {
             for (let i = 0; i < rule.examTemplates.length; i++) {
                 const tmpl = rule.examTemplates[i];
-                const monthOffset = tmpl.monthOffset || (i + 1) * Math.floor(12 / (rule.totalExamsPerYear + 1));
+                const monthOffset = tmpl.monthOffset || (i + 1) * Math.max(1, Math.floor(totalSessionMonths / (rule.totalExamsPerYear + 1)));
                 const duration = tmpl.durationDays || 5;
 
-                const startDate = new Date(sessionStartDate);
-                startDate.setMonth(startDate.getMonth() + monthOffset - 1);
-                startDate.setDate(20);
+                const startDate = resolveDateInSessionMonth(yearRecord, monthOffset, 20);
 
                 const endDate = new Date(startDate);
-                endDate.setDate(startDate.getDate() + (duration - 1));
+                endDate.setUTCDate(startDate.getUTCDate() + (duration - 1));
 
                 // Determine type
                 let scheduleType = 'ANNUAL';
@@ -113,7 +119,7 @@ export class ExamScheduleAutomationService {
                     status: 'DRAFT',
                     subjects: assignedSubjects.map((s, sIdx) => {
                         const paperDate = new Date(startDate);
-                        paperDate.setDate(startDate.getDate() + (sIdx % duration));
+                        paperDate.setUTCDate(startDate.getUTCDate() + (sIdx % duration));
                         return {
                             subjectId: s.id,
                             subjectName: s.name,
@@ -133,12 +139,10 @@ export class ExamScheduleAutomationService {
                 const monthOffset = tmpl.monthOffset || (i + 1);
                 const duration = tmpl.durationDays || 2;
 
-                const startDate = new Date(sessionStartDate);
-                startDate.setMonth(startDate.getMonth() + monthOffset - 1);
-                startDate.setDate(15);
+                const startDate = resolveDateInSessionMonth(yearRecord, monthOffset, 15);
 
                 const endDate = new Date(startDate);
-                endDate.setDate(startDate.getDate() + (duration - 1));
+                endDate.setUTCDate(startDate.getUTCDate() + (duration - 1));
 
                 previewSchedules.push({
                     name: tmpl.name || `Unit Test ${i + 1}`,
@@ -149,7 +153,7 @@ export class ExamScheduleAutomationService {
                     status: 'DRAFT',
                     subjects: assignedSubjects.map((s, sIdx) => {
                         const paperDate = new Date(startDate);
-                        paperDate.setDate(startDate.getDate() + (sIdx % duration));
+                        paperDate.setUTCDate(startDate.getUTCDate() + (sIdx % duration));
                         return {
                             subjectId: s.id,
                             subjectName: s.name,

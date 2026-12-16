@@ -10,8 +10,13 @@ import {
     Calendar,
     ArrowUpRight,
     LayoutGrid,
+    Users,
+    CheckCircle2,
+    Receipt,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { usePortalChildren } from "@/hooks/usePortalChildren";
+import { cn } from "@/lib/utils";
 
 interface PortalHomeworkSummary {
     id: string;
@@ -22,6 +27,8 @@ interface PortalHomeworkSummary {
 }
 
 export default function StudentDashboard() {
+    const { children, activeChildId, selectChild } = usePortalChildren();
+
     const { data: profileData } = useQuery({
         queryKey: ["portal", "student", "me"],
         queryFn: async () => {
@@ -55,6 +62,62 @@ export default function StudentDashboard() {
 
     return (
         <div className="space-y-6">
+            {/* Parent Multi-Child Quick Switcher */}
+            {children.length > 1 && (
+                <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                            <Users className="h-3.5 w-3.5 text-primary" />
+                            My Children ({children.length}) — Tap to Switch
+                        </h2>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {children.map((child) => {
+                            const isActive = child.id === activeChildId;
+                            return (
+                                <button
+                                    key={child.id}
+                                    type="button"
+                                    onClick={() => selectChild(child.id)}
+                                    className={cn(
+                                        "text-left rounded-2xl border p-4 transition-all flex flex-col justify-between gap-3",
+                                        isActive
+                                            ? "border-primary bg-primary/10 ring-1 ring-primary/40 shadow-xs"
+                                            : "border-border/80 bg-card hover:bg-muted/40"
+                                    )}
+                                >
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="font-bold text-sm text-foreground truncate">
+                                                {child.firstName} {child.lastName}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                {child.classroom ? `${child.classroom.name} - ${child.classroom.section}` : "Unassigned"}
+                                                {child.rollNumber ? ` • Roll #${child.rollNumber}` : ""}
+                                            </p>
+                                        </div>
+                                        {isActive && (
+                                            <Badge className="bg-primary text-primary-foreground text-[10px] gap-1 shrink-0">
+                                                <CheckCircle2 className="h-3 w-3" /> Active
+                                            </Badge>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] pt-2 border-t border-border/50">
+                                        <span className="text-emerald-600 font-semibold">
+                                            Attendance: {child.attendancePct}%
+                                        </span>
+                                        <span className={child.pendingFees > 0 ? "text-amber-600 font-semibold flex items-center gap-1" : "text-muted-foreground flex items-center gap-1"}>
+                                            <Receipt className="h-3 w-3" />
+                                            Due: ₹{child.pendingFees.toLocaleString("en-IN")}
+                                        </span>
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
             {/* Hero Welcome Banner */}
             <div className="rounded-3xl bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border border-primary/20 p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1.5">

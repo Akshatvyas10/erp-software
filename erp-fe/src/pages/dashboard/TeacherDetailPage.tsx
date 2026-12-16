@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import PermissionGate from "@/components/auth/PermissionGate";
 import AccessDenied from "@/components/auth/AccessDenied";
 import type { Teacher } from "@/types/erp";
@@ -38,6 +39,7 @@ export default function TeacherDetailPage() {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const qc = useQueryClient();
 
     const [editOpen, setEditOpen] = useState(false);
@@ -203,33 +205,35 @@ export default function TeacherDetailPage() {
                         </div>
 
                         {/* ── Action buttons ── */}
-                        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0">
-                            <PermissionGate resource="teachers" action="update">
-                                <Button
-                                    onClick={() => toggleActive.mutate(!account.isActive)}
-                                    disabled={toggleActive.isPending}
-                                    variant="outline"
-                                    className={`gap-2 h-10 px-4 rounded-xl font-semibold shadow-sm w-full sm:w-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none
-                                            ${account.isActive ? "text-destructive border-destructive/30 hover:bg-destructive/10" : "text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/10"}`}
-                                >
-                                    {toggleActive.isPending
-                                        ? <Loader2 className="h-4 w-4 animate-spin" />
-                                        : account.isActive
-                                            ? <><UserX className="h-4 w-4" /> Deactivate</>
-                                            : <><UserCheck className="h-4 w-4" /> Activate</>}
-                                </Button>
-                            </PermissionGate>
-                            <PermissionGate resource="teachers" action="update">
-                                <Button
-                                    onClick={() => setEditOpen(true)}
-                                    className="gap-2 h-10 px-5 bg-purple-700 hover:bg-purple-800 dark:bg-purple-600 dark:hover:bg-purple-500 text-white rounded-xl font-semibold shadow-md
-                                            w-full sm:w-auto hover:scale-[1.02] active:scale-[0.98] transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                >
-                                    <Edit2 className="h-4 w-4" />
-                                    Edit Profile
-                                </Button>
-                            </PermissionGate>
-                        </div>
+                        {!isReadOnly && (
+                            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0">
+                                <PermissionGate resource="teachers" action="update">
+                                    <Button
+                                        onClick={() => toggleActive.mutate(!account.isActive)}
+                                        disabled={toggleActive.isPending}
+                                        variant="outline"
+                                        className={`gap-2 h-10 px-4 rounded-xl font-semibold shadow-sm w-full sm:w-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none
+                                                ${account.isActive ? "text-destructive border-destructive/30 hover:bg-destructive/10" : "text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/10"}`}
+                                    >
+                                        {toggleActive.isPending
+                                            ? <Loader2 className="h-4 w-4 animate-spin" />
+                                            : account.isActive
+                                                ? <><UserX className="h-4 w-4" /> Deactivate</>
+                                                : <><UserCheck className="h-4 w-4" /> Activate</>}
+                                    </Button>
+                                </PermissionGate>
+                                <PermissionGate resource="teachers" action="update">
+                                    <Button
+                                        onClick={() => setEditOpen(true)}
+                                        className="gap-2 h-10 px-5 bg-purple-700 hover:bg-purple-800 dark:bg-purple-600 dark:hover:bg-purple-500 text-white rounded-xl font-semibold shadow-md
+                                                w-full sm:w-auto hover:scale-[1.02] active:scale-[0.98] transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    >
+                                        <Edit2 className="h-4 w-4" />
+                                        Edit Profile
+                                    </Button>
+                                </PermissionGate>
+                            </div>
+                        )}
                     </div>
                 </CardContent>
             </Card>

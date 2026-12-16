@@ -13,6 +13,7 @@ import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { motion } from "framer-motion";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import AccessDenied from "@/components/auth/AccessDenied";
 
 interface Department {
@@ -29,6 +30,7 @@ interface TeacherOption {
 
 export default function DepartmentsPage() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const queryClient = useQueryClient();
 
     // Create State
@@ -41,7 +43,8 @@ export default function DepartmentsPage() {
     const [deleteTargetName, setDeleteTargetName] = useState("");
 
     const canReadDepartments = can("departments", "read");
-    const canCreateDepartments = can("departments", "create");
+    const canCreateDepartments = !isReadOnly && can("departments", "create");
+    const canDeleteDepartments = !isReadOnly && can("departments", "delete");
 
     const {
         data: departments = [],
@@ -155,7 +158,7 @@ export default function DepartmentsPage() {
                     >
                         <RefreshCw className={`h-4 w-4 text-muted-foreground ${isRefetching ? "animate-spin text-primary" : ""}`} />
                     </Button>
-                    {can("departments", "create") && (
+                    {canCreateDepartments && (
                         <Button
                             className="w-full md:w-auto gap-2 h-10 px-5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl shadow-md transition-transform focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             onClick={() => setIsCreateOpen(true)}
@@ -273,7 +276,7 @@ export default function DepartmentsPage() {
                         {
                             header: "Actions",
                             className: "text-right pr-6",
-                            cell: (dept) => can("departments", "delete") && (
+                            cell: (dept) => canDeleteDepartments && (
                                 <Button
                                     variant="ghost"
                                     size="icon"
@@ -294,7 +297,7 @@ export default function DepartmentsPage() {
                     emptyTitle="No structural departments"
                     emptyDescription="Get started by adding departments to your institutional setup."
                     emptyIcon={Building2}
-                    emptyActionLabel="New Department"
+                    emptyActionLabel={canCreateDepartments ? "New Department" : undefined}
                     onEmptyAction={() => setIsCreateOpen(true)}
                     renderMobileCard={(dept) => (
                         <div className="flex items-center justify-between gap-3 p-4">
@@ -316,7 +319,7 @@ export default function DepartmentsPage() {
                                 )}
                             </div>
 
-                            {can("departments", "delete") && (
+                            {canDeleteDepartments && (
                                 <Button
                                     variant="ghost"
                                     size="icon"

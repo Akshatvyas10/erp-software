@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import db from '../models/index.js';
+import { normalizeQuota } from '../constants/quotas.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../utils/logger.js';
 
@@ -28,7 +29,9 @@ const {
 import { hasPermission } from './permissionService.js';
 import { enqueueEmailJob } from '../queues/email.queue.js';
 import { sendFeeReminderDirect } from './email.service.js';
+import { dispatchNotification, notifyFeeReceipt } from './notification.service.js';
 import feeMasterService from './feeMaster.service.js';
+import { getSessionMonthCount, formatSessionMonthRange } from '../utils/academicSession.js';
 
 /**
  * Service handling Fee Masters, Invoices, and Payment collections
@@ -240,7 +243,19 @@ class FeeService {
             await StudentInvoiceItem.bulkCreate(invoiceItems, { transaction: t });
 
             // Generate scheduled installments with exact paise math
-            const defaultInstallments = data.frequency === 'MONTHLY' ? 12 : data.frequency === 'QUARTERLY' ? 4 : (data.frequency === 'TERM' ? 3 : 1);
+            let monthlySessionCount = 12;
+            if ((data.frequency || 'ONE_TIME') === 'MONTHLY' && !data.installmentsCount && data.academicYearId) {
+                const yr = await AcademicYear.findByPk(data.academicYearId, {
+                    attributes: ['id', 'startDate', 'endDate'],
+                    transaction: t,
+                });
+                monthlySessionCount = getSessionMonthCount(yr, 12);
+            }
+            const defaultInstallments = data.frequency === 'MONTHLY'
+                ? monthlySessionCount
+                : data.frequency === 'QUARTERLY'
+                ? 4
+                : (data.frequency === 'TERM' ? 3 : 1);
             const instCount = data.installmentsCount || defaultInstallments;
             const installmentRows = this._splitInstallments({
                 totalAmount: netAmount,
@@ -333,6 +348,23 @@ class FeeService {
                 transaction: t,
             });
         });
+
+        const stu = receipt?.invoice?.student;
+        if (stu) {
+            const studentName = stu.account
+                ? `${stu.account.firstName || ''} ${stu.account.lastName || ''}`.trim() || 'Student'
+                : 'Student';
+            notifyFeeReceipt({
+                parentEmail: stu.guardianEmail || stu.account?.email || null,
+                parentPhone: stu.guardianPhone || stu.account?.phone || null,
+                studentName,
+                receiptNumber: receipt.receiptNumber,
+                amountPaid: receipt.amountPaid,
+                paymentDate: receipt.paymentDate,
+            }).catch((err) => logger.warn(`[FeeReceipt] Notification dispatch failed: ${err.message}`));
+        }
+
+        return receipt;
     }
 
     /**
@@ -348,10 +380,10 @@ class FeeService {
         let subtotal = freqItems.reduce((sum, it) => sum + Number(it.amount), 0);
 
         // Resolve matching quota discount rule (e.g. STAFF_CHILD, SCHOLARSHIP_HALF, etc.)
-        const studentQuota = (student.feeQuota || 'REGULAR').toUpperCase();
+        const studentQuota = normalizeQuota(student.feeQuota);
         const discounts = feeStructure.discounts || [];
         const matchedDiscount = discounts.find(
-            (d) => d.quota && d.quota.toUpperCase() === studentQuota
+            (d) => d.quota && normalizeQuota(d.quota) === studentQuota
         );
 
         let totalDiscount = 0;
@@ -686,6 +718,15 @@ class FeeService {
 
             const alreadyInvoicedIds = new Set(existingInvoices.map((inv) => inv.studentId));
 
+            let monthlySessionCount = 12;
+            if (frequency === 'MONTHLY' && !data.installmentsCount && academicYearId) {
+                const yr = await AcademicYear.findByPk(academicYearId, {
+                    attributes: ['id', 'startDate', 'endDate'],
+                    transaction: t,
+                });
+                monthlySessionCount = getSessionMonthCount(yr, 12);
+            }
+
             const createdInvoices = [];
             const skippedStudents = [];
 
@@ -748,7 +789,11 @@ class FeeService {
                 await StudentInvoiceItem.bulkCreate(invoiceItems, { transaction: t });
 
                 // Automatic Installment Split across N intervals with exact paise math
-                const defaultInstallments = frequency === 'MONTHLY' ? 12 : frequency === 'QUARTERLY' ? 4 : (frequency === 'TERM' ? 3 : 1);
+                const defaultInstallments = frequency === 'MONTHLY'
+                    ? monthlySessionCount
+                    : frequency === 'QUARTERLY'
+                    ? 4
+                    : (frequency === 'TERM' ? 3 : 1);
                 const instCount = data.installmentsCount || defaultInstallments;
                 const installmentRows = this._splitInstallments({
                     totalAmount: calculation.netPayable,
@@ -901,7 +946,7 @@ class FeeService {
                     {
                         model: AcademicYear,
                         as: 'academicYear',
-                        attributes: ['id', 'name', 'isCurrent'],
+                        attributes: ['id', 'name', 'startDate', 'endDate', 'isCurrent'],
                     },
                     {
                         model: StudentInvoiceItem,
@@ -915,7 +960,7 @@ class FeeService {
                     {
                         model: FeePayment,
                         as: 'payments',
-                        attributes: ['id', 'receiptNumber', 'amountPaid', 'paymentMode', 'paymentDate'],
+                        attributes: ['id', 'receiptNumber', 'amountPaid', 'paymentMode', 'paymentDate', 'status'],
                     },
                 ],
                 order: [['createdAt', 'DESC']],
@@ -924,8 +969,39 @@ class FeeService {
             }),
         ]);
 
+        const invoicesWithMonthly = rows.map((inv) => {
+            const plain = inv.toJSON ? inv.toJSON() : inv;
+            const paymentsByMonth = {};
+
+            for (const p of plain.payments || []) {
+                if (p.status === 'REVERSED' || p.status === 'CANCELLED') continue;
+                const amt = Number(p.amountPaid || 0);
+                if (amt <= 0) continue;
+
+                let monthKey = null;
+                if (typeof p.paymentDate === 'string') {
+                    const match = p.paymentDate.match(/^(\d{4})-(\d{2})/);
+                    if (match) monthKey = `${match[1]}-${match[2]}`;
+                }
+                if (!monthKey && p.paymentDate) {
+                    const d = new Date(p.paymentDate);
+                    if (!Number.isNaN(d.getTime())) {
+                        monthKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+                    }
+                }
+                if (!monthKey) continue;
+
+                paymentsByMonth[monthKey] = (paymentsByMonth[monthKey] || 0) + amt;
+            }
+
+            return {
+                ...plain,
+                paymentsByMonth,
+            };
+        });
+
         return {
-            invoices: rows,
+            invoices: invoicesWithMonthly,
             pagination: {
                 total: totalCount,
                 page: Number(page),
@@ -951,7 +1027,7 @@ class FeeService {
                 {
                     model: AcademicYear,
                     as: 'academicYear',
-                    attributes: ['id', 'name', 'isCurrent'],
+                    attributes: ['id', 'name', 'startDate', 'endDate', 'isCurrent'],
                 },
                 {
                     model: FeeStructure,
@@ -994,7 +1070,7 @@ class FeeService {
     // ══════════════════════════════════════════════════════════════════════════
 
     async collectPayment(data, userId, userContext = null) {
-        return await sequelize.transaction(async (t) => {
+        const receipt = await sequelize.transaction(async (t) => {
             const paymentAmount = Number(data.amount);
             if (paymentAmount <= 0) {
                 throw new ApiError(400, 'Payment amount must be greater than zero');
@@ -1270,7 +1346,7 @@ class FeeService {
                             {
                                 model: Student,
                                 as: 'student',
-                                include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName', 'email'] }],
+                                include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName', 'email', 'phone'] }],
                             },
                             { model: Classroom, as: 'classroom' },
                         ],
@@ -1284,6 +1360,23 @@ class FeeService {
                 transaction: t,
             });
         });
+
+        const stu = receipt?.invoice?.student;
+        if (stu) {
+            const studentName = stu.account
+                ? `${stu.account.firstName || ''} ${stu.account.lastName || ''}`.trim() || 'Student'
+                : 'Student';
+            notifyFeeReceipt({
+                parentEmail: stu.guardianEmail || stu.account?.email || null,
+                parentPhone: stu.guardianPhone || stu.account?.phone || null,
+                studentName,
+                receiptNumber: receipt.receiptNumber,
+                amountPaid: receipt.amountPaid,
+                paymentDate: receipt.paymentDate,
+            }).catch((err) => logger.warn(`[FeeReceipt] Notification dispatch failed: ${err.message}`));
+        }
+
+        return receipt;
     }
 
     async getReceiptById(receiptId) {
@@ -1469,12 +1562,12 @@ class FeeService {
                 };
 
                 if (structure.academicYear?.startDate && structure.academicYear?.endDate) {
-                    const startYear = new Date(structure.academicYear.startDate).getFullYear();
-                    const endYear = new Date(structure.academicYear.endDate).getFullYear();
+                    const sessionMonthCount = getSessionMonthCount(structure.academicYear, 12);
+                    const sessionRangeLabel = formatSessionMonthRange(structure.academicYear) || structure.academicYear.name;
                     availableCycles = [
-                        { frequency: 'MONTHLY', label: '12 Monthly Installments', cycleCount: 12 },
+                        { frequency: 'MONTHLY', label: `${sessionMonthCount} Monthly Installments`, cycleCount: sessionMonthCount },
                         { frequency: 'QUARTERLY', label: '4 Quarterly Terms (Q1-Q4)', cycleCount: 4 },
-                        { frequency: 'ANNUAL', label: `Annual Session (${startYear}-${endYear})`, cycleCount: 1 },
+                        { frequency: 'ANNUAL', label: `Annual Session (${sessionRangeLabel})`, cycleCount: 1 },
                     ];
                 }
             }
@@ -1904,12 +1997,12 @@ class FeeService {
                     schoolNameOverride: schoolName,
                 };
 
-                await enqueueEmailJob('FEE_REMINDER', payload, async (p) => {
-                    await sendFeeReminderDirect(p);
-                    await reminderLog.update({
-                        status: 'SENT',
-                        sentAt: new Date(),
-                    });
+                await dispatchNotification({
+                    featureKey: 'FEE_REMINDER',
+                    emailType: 'FEE_REMINDER',
+                    emailPayload: payload,
+                    phone: studentInfo.parentPhone || null,
+                    smsMessage: `Fee Reminder: INR ${Number(studentInfo.totalPayable || 0).toLocaleString('en-IN')} due on ${dueDate || studentInfo.dueDate || 'soon'} for ${studentInfo.studentName}.`,
                 });
 
                 await reminderLog.update({
@@ -2891,7 +2984,7 @@ class FeeService {
                 // Group invoices by dueDate (or default to 1 schedule per due date)
                 const dateGroupMap = new Map();
                 for (const inv of rawInvoices) {
-                    const dKey = inv.dueDate || (inv.createdAt ? new Date(inv.createdAt).toISOString().split('T')[0] : '2026-11-28');
+                    const dKey = inv.dueDate || (inv.createdAt ? new Date(inv.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
                     if (!dateGroupMap.has(dKey)) {
                         dateGroupMap.set(dKey, []);
                     }
@@ -3033,6 +3126,41 @@ class FeeService {
             `"SESSION TOTAL","All Intervals","-",${report.sessionSummary.totalTarget},${report.sessionSummary.totalCollected},${report.sessionSummary.totalPending},${report.sessionSummary.totalWaivedFine},"${report.sessionSummary.overallPercentage}%","-","-","-","-"\r\n`
         );
         outputStream.end();
+    }
+
+    /**
+     * Cancels an unpaid DRAFT / ISSUED invoice inside a Sequelize transaction.
+     */
+    async cancelInvoice({ invoiceId, reason }) {
+        return await sequelize.transaction(async (t) => {
+            const invoice = await StudentInvoice.findByPk(invoiceId, { transaction: t });
+            if (!invoice) {
+                throw new ApiError(404, 'Invoice not found');
+            }
+            if (invoice.status === 'CANCELLED') {
+                throw new ApiError(400, 'Invoice is already cancelled');
+            }
+            if (invoice.status === 'PAID' || Number(invoice.paidAmount || 0) > 0) {
+                throw new ApiError(400, 'Cannot cancel an invoice that already has payments. Reverse payments first.');
+            }
+
+            const cancelNote = reason ? `Cancelled: ${String(reason).trim()}` : 'Cancelled by administrator';
+            await invoice.update(
+                {
+                    status: 'CANCELLED',
+                    balanceAmount: 0,
+                    remarks: invoice.remarks ? `${invoice.remarks} | ${cancelNote}` : cancelNote,
+                },
+                { transaction: t }
+            );
+
+            await FeeInvoiceInstallment.update(
+                { status: 'CANCELLED' },
+                { where: { studentInvoiceId: invoice.id }, transaction: t }
+            );
+
+            return invoice;
+        });
     }
 }
 

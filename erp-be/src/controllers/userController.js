@@ -1,6 +1,6 @@
 'use strict';
 
-import { Op } from 'sequelize';
+import { Op, Sequelize } from 'sequelize';
 import db from '../models/index.js';
 const { User, Role, Student, Teacher, Department } = db;
 import { success, error } from '../utils/apiResponse.js';
@@ -18,17 +18,22 @@ const withRolesProfiles = [
 const listUsers = async (req, res, next) => {
     try {
         const { page, limit, offset } = parsePagination(req.query);
-        const search = req.query.search || '';
+        const search = (req.query.search || '').trim();
         const role = req.query.role || '';      // filter by role name
         const status = req.query.status || '';      // 'active' | 'inactive'
 
         const where = {};
         if (search) {
+            const like = `%${search}%`;
             where[Op.or] = [
-                { userId: { [Op.iLike]: `%${search}%` } },
-                { email: { [Op.iLike]: `%${search}%` } },
-                { firstName: { [Op.iLike]: `%${search}%` } },
-                { lastName: { [Op.iLike]: `%${search}%` } },
+                { userId: { [Op.iLike]: like } },
+                { email: { [Op.iLike]: like } },
+                { firstName: { [Op.iLike]: like } },
+                { lastName: { [Op.iLike]: like } },
+                Sequelize.where(
+                    Sequelize.fn('concat', Sequelize.col('User.first_name'), ' ', Sequelize.col('User.last_name')),
+                    { [Op.iLike]: like }
+                ),
             ];
         }
         if (status === 'active') where.isActive = true;
@@ -114,6 +119,17 @@ const createUser = async (req, res, next) => {
         }
 
         const created = await User.findByPk(user.id, { include: withRolesProfiles, attributes: safeAttrs });
+        setImmediate(async () => {
+            try {
+                const { notifyWelcomeCredentials } = await import('../services/notification.service.js');
+                await notifyWelcomeCredentials({
+                    email: user.email,
+                    phone: user.phone || null,
+                    userName: `${user.firstName} ${user.lastName}`.trim() || 'User',
+                    roleName: 'Staff / User',
+                });
+            } catch (_) {}
+        });
         return success(res, { user: created }, 'User created', 201);
     } catch (err) { next(err); }
 };

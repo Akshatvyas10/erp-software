@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useAuth, usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import type { Classroom } from "@/types/erp";
 
 export interface ClassroomScopeResult {
@@ -38,6 +39,7 @@ export interface ClassroomScopeResult {
 export function useClassroomScope(classroom?: Classroom | null): ClassroomScopeResult {
     const { user } = useAuth();
     const { can, hasRole } = usePermissions();
+    const { isReadOnly: isSessionReadOnly } = useSessionMode();
 
     return useMemo(() => {
         const isSuperAdmin = hasRole("super_admin", "admin", "principal");
@@ -79,26 +81,26 @@ export function useClassroomScope(classroom?: Classroom | null): ClassroomScopeR
         // Privileged administrator or department incharge for this classroom
         const hasClassroomAdminAccess = isSuperAdmin || isDepartmentIncharge;
 
-        // Edit permission (Class Teacher or Admin / HOD)
-        const canEditClassroom = hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher);
+        // Edit permission (Class Teacher or Admin / HOD) — disabled in read-only session
+        const canEditClassroom = !isSessionReadOnly && (hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher));
 
         // Delete permission (Admins only)
-        const canDeleteClassroom = isSuperAdmin || can("classrooms", "delete");
+        const canDeleteClassroom = !isSessionReadOnly && (isSuperAdmin || can("classrooms", "delete"));
 
         // Teacher appointment (Admins and Department Incharge)
-        const canAppointTeacher = hasClassroomAdminAccess || can("classrooms", "update");
+        const canAppointTeacher = !isSessionReadOnly && (hasClassroomAdminAccess || can("classrooms", "update"));
 
         // Roster mutations (Enroll / Remove students)
-        const canManageRoster = hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher);
+        const canManageRoster = !isSessionReadOnly && (hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher));
 
         // Monitor appointment (Class Teacher or Dept Incharge / Admin)
-        const canAppointMonitors = hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher);
+        const canAppointMonitors = !isSessionReadOnly && (hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher));
 
         // Timetable configuration
-        const canManageTimetable = hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher);
+        const canManageTimetable = !isSessionReadOnly && (hasClassroomAdminAccess || (can("classrooms", "update") && isClassTeacher));
 
         // Overall read-only mode for current viewer
-        const isReadOnly = !canEditClassroom;
+        const isReadOnly = isSessionReadOnly || !canEditClassroom;
 
         const isStudentOnly = !isSuperAdmin && !teacherId && hasRole("student");
 
@@ -112,7 +114,7 @@ export function useClassroomScope(classroom?: Classroom | null): ClassroomScopeR
         const canAccessGradebook = !isStudentOnly && (can("exams", "read") || isClassTeacher || hasClassroomAdminAccess);
         const canAccessAttendance = !isStudentOnly && (can("attendance", "read") || isClassTeacher || hasClassroomAdminAccess);
         const canAccessRemarks = !isStudentOnly && (can("classrooms", "read") || isClassTeacher || isSubjectTeacher || hasClassroomAdminAccess);
-        const canCreateRemark = !isStudentOnly && (can("classrooms", "update") || isClassTeacher || isSubjectTeacher || hasClassroomAdminAccess);
+        const canCreateRemark = !isSessionReadOnly && !isStudentOnly && (can("classrooms", "update") || isClassTeacher || isSubjectTeacher || hasClassroomAdminAccess);
 
         return {
             isSuperAdmin,

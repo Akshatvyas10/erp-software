@@ -10,6 +10,7 @@ import { getApiErrorMessage } from "@/lib/errorUtils";
 import { usePermissions } from "@/store/hooks";
 import { useSessionMode } from "@/hooks/useSessionMode";
 import { PageHeader } from "@/components/common/PageHeader";
+import { StatCard } from "@/components/common/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -230,34 +231,29 @@ export default function StaffAttendancePage() {
             </Card>
 
             {/* Summary KPIs */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Card className="rounded-2xl border-border/60">
-                    <CardContent className="p-4 flex items-center gap-3">
-                        <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-                        <div>
-                            <p className="text-xs text-muted-foreground font-medium">Present / Late</p>
-                            <p className="text-2xl font-bold">{presentCount}</p>
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card className="rounded-2xl border-border/60">
-                    <CardContent className="p-4 flex items-center gap-3">
-                        <Clock className="h-8 w-8 text-sky-500" />
-                        <div>
-                            <p className="text-xs text-muted-foreground font-medium">Half Days</p>
-                            <p className="text-2xl font-bold">{halfDayCount}</p>
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card className="rounded-2xl border-border/60">
-                    <CardContent className="p-4 flex items-center gap-3">
-                        <XCircle className="h-8 w-8 text-rose-500" />
-                        <div>
-                            <p className="text-xs text-muted-foreground font-medium">Absent</p>
-                            <p className="text-2xl font-bold">{absentCount}</p>
-                        </div>
-                    </CardContent>
-                </Card>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <StatCard
+                    title="Present / Late"
+                    value={presentCount}
+                    subtitle="Recorded this month"
+                    icon={CheckCircle2}
+                    variant="success"
+                />
+                <StatCard
+                    title="Half Days"
+                    value={halfDayCount}
+                    subtitle="Partial attendance"
+                    icon={Clock}
+                    variant="info"
+                />
+                <StatCard
+                    title="Absent"
+                    value={absentCount}
+                    subtitle="Unpaid / leave"
+                    icon={XCircle}
+                    variant="destructive"
+                    className="col-span-2 sm:col-span-1"
+                />
             </div>
 
             {/* Records */}
@@ -278,32 +274,64 @@ export default function StaffAttendancePage() {
                             No attendance records found for this period.
                         </p>
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="border-b text-left text-xs text-muted-foreground">
-                                        <th className="py-2.5 pr-4">Date</th>
-                                        <th className="py-2.5 pr-4">Status</th>
-                                        <th className="py-2.5 pr-4">Check-In</th>
-                                        <th className="py-2.5 pr-4">Check-Out</th>
-                                        <th className="py-2.5 pr-4">Hours</th>
-                                        <th className="py-2.5">Remarks</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {records.map((rec) => (
-                                        <tr key={rec.id} className="border-b last:border-0">
-                                            <td className="py-2.5 pr-4 font-medium">{rec.date}</td>
-                                            <td className="py-2.5 pr-4">{getStatusBadge(rec.status)}</td>
-                                            <td className="py-2.5 pr-4 text-muted-foreground">{rec.checkInTime || "—"}</td>
-                                            <td className="py-2.5 pr-4 text-muted-foreground">{rec.checkOutTime || "—"}</td>
-                                            <td className="py-2.5 pr-4 text-muted-foreground">{rec.hoursWorked ?? "—"}</td>
-                                            <td className="py-2.5 text-muted-foreground">{rec.remarks || "—"}</td>
+                        <>
+                            {/* Mobile Card List */}
+                            <div className="md:hidden space-y-2.5">
+                                {records.map((rec) => (
+                                    <div key={rec.id} className="p-3.5 rounded-xl border border-border/70 bg-muted/20 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-sm text-foreground">{rec.date}</span>
+                                            {getStatusBadge(rec.status)}
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+                                            <div>
+                                                <span className="block text-[10px] uppercase font-bold">In</span>
+                                                <span className="text-foreground font-medium">{rec.checkInTime || "—"}</span>
+                                            </div>
+                                            <div>
+                                                <span className="block text-[10px] uppercase font-bold">Out</span>
+                                                <span className="text-foreground font-medium">{rec.checkOutTime || "—"}</span>
+                                            </div>
+                                            <div>
+                                                <span className="block text-[10px] uppercase font-bold">Hours</span>
+                                                <span className="text-foreground font-medium">{rec.hoursWorked ?? "—"}</span>
+                                            </div>
+                                        </div>
+                                        {rec.remarks && (
+                                            <p className="text-xs text-muted-foreground border-t border-border/50 pt-1.5">{rec.remarks}</p>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Desktop Table */}
+                            <div className="hidden md:block overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead>
+                                        <tr className="border-b text-left text-xs text-muted-foreground">
+                                            <th className="py-2.5 pr-4">Date</th>
+                                            <th className="py-2.5 pr-4">Status</th>
+                                            <th className="py-2.5 pr-4">Check-In</th>
+                                            <th className="py-2.5 pr-4">Check-Out</th>
+                                            <th className="py-2.5 pr-4">Hours</th>
+                                            <th className="py-2.5">Remarks</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                    </thead>
+                                    <tbody>
+                                        {records.map((rec) => (
+                                            <tr key={rec.id} className="border-b last:border-0">
+                                                <td className="py-2.5 pr-4 font-medium">{rec.date}</td>
+                                                <td className="py-2.5 pr-4">{getStatusBadge(rec.status)}</td>
+                                                <td className="py-2.5 pr-4 text-muted-foreground">{rec.checkInTime || "—"}</td>
+                                                <td className="py-2.5 pr-4 text-muted-foreground">{rec.checkOutTime || "—"}</td>
+                                                <td className="py-2.5 pr-4 text-muted-foreground">{rec.hoursWorked ?? "—"}</td>
+                                                <td className="py-2.5 text-muted-foreground">{rec.remarks || "—"}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </>
                     )}
                 </CardContent>
             </Card>
@@ -342,14 +370,14 @@ export default function StaffAttendancePage() {
                             />
                             {errors.status && <p className="text-[11px] text-destructive mt-1">{errors.status.message}</p>}
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <Label className="text-xs mb-1 block">Check-In</Label>
-                                <Input type="time" {...register("checkInTime")} className="h-9 rounded-xl text-xs" />
+                                <Input type="time" {...register("checkInTime")} className="h-10 sm:h-9 rounded-xl text-xs" />
                             </div>
                             <div>
                                 <Label className="text-xs mb-1 block">Check-Out</Label>
-                                <Input type="time" {...register("checkOutTime")} className="h-9 rounded-xl text-xs" />
+                                <Input type="time" {...register("checkOutTime")} className="h-10 sm:h-9 rounded-xl text-xs" />
                             </div>
                         </div>
                         <div>

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import feeApi, { type FeeRefund } from '../api/feeApi';
 import queryKeys from '@/lib/queryKeys';
 import { usePermissions } from '@/store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
 import { formatMoney } from '../utils/moneyUtils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,7 +47,8 @@ import {
 export const FeeRefundsTab: React.FC = () => {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canRefund = can('fees', 'refund');
+  const { isReadOnly } = useSessionMode();
+  const canRefund = !isReadOnly && can('fees', 'refund');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
 

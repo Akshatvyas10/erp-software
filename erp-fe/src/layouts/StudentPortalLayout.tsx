@@ -10,11 +10,20 @@ import {
     IdCard,
     LogOut,
     School,
+    Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/store/hooks";
+import { usePortalChildren } from "@/hooks/usePortalChildren";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 
 interface PortalNavItem {
     label: string;
@@ -37,6 +46,8 @@ const PORTAL_NAV: PortalNavItem[] = [
 export default function StudentPortalLayout() {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
+    const { children, activeChildId, selectChild } = usePortalChildren();
+    const isMultiChild = children.length > 1;
 
     const userRec = user as { firstName?: string; lastName?: string } | null | undefined;
     const fullName = `${userRec?.firstName || ""} ${userRec?.lastName || ""}`.trim() || "Student";
@@ -48,6 +59,7 @@ export default function StudentPortalLayout() {
         .slice(0, 2) || "ST";
 
     const handleLogout = async () => {
+        localStorage.removeItem("erp_active_child_id");
         const loginUrl = await logout();
         navigate(loginUrl);
     };
@@ -61,10 +73,35 @@ export default function StudentPortalLayout() {
                         <School className="h-5 w-5" />
                     </div>
                     <div>
-                        <h2 className="font-bold text-sm leading-tight text-foreground">Student Portal</h2>
-                        <p className="text-[11px] text-muted-foreground font-medium">Acme Academy</p>
+                        <h2 className="font-bold text-sm leading-tight text-foreground">
+                            {isMultiChild ? "Parent Portal" : "Student Portal"}
+                        </h2>
+                        <p className="text-[11px] text-muted-foreground font-medium">
+                            {isMultiChild ? `${children.length} Linked Children` : "Acme Academy"}
+                        </p>
                     </div>
                 </div>
+
+                {children.length > 0 && (
+                    <div className="mt-3 px-1 space-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                            <Users className="h-3 w-3" /> Active Child
+                        </span>
+                        <Select value={activeChildId} onValueChange={selectChild}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs bg-muted/40">
+                                <SelectValue placeholder="Select child..." />
+                            </SelectTrigger>
+                            <SelectContent position="popper" className="rounded-xl">
+                                {children.map((c) => (
+                                    <SelectItem key={c.id} value={c.id}>
+                                        {c.firstName} {c.lastName}
+                                        {c.classroom ? ` (${c.classroom.name}-${c.classroom.section})` : ""}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                )}
 
                 <nav className="mt-4 flex-1 space-y-1">
                     {PORTAL_NAV.map((item) => {
@@ -116,21 +153,39 @@ export default function StudentPortalLayout() {
 
             {/* Mobile Header & Bottom Navigation */}
             <div className="flex-1 flex flex-col min-w-0">
-                <header className="md:hidden flex items-center justify-between px-4 h-14 border-b border-border/60 bg-card">
-                    <div className="flex items-center gap-2.5">
-                        <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                <header className="md:hidden flex items-center justify-between gap-2 px-4 h-14 border-b border-border/60 bg-card">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
                             <School className="h-4 w-4" />
                         </div>
-                        <span className="font-bold text-sm text-foreground">Student Portal</span>
+                        <span className="font-bold text-sm text-foreground truncate">
+                            {isMultiChild ? "Parent Portal" : "Student Portal"}
+                        </span>
                     </div>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={handleLogout}
-                        className="h-8 w-8 text-muted-foreground"
-                    >
-                        <LogOut className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        {children.length > 1 && (
+                            <Select value={activeChildId} onValueChange={selectChild}>
+                                <SelectTrigger className="h-8 w-36 rounded-lg text-[11px] bg-muted/40">
+                                    <SelectValue placeholder="Child" />
+                                </SelectTrigger>
+                                <SelectContent position="popper" className="rounded-xl">
+                                    {children.map((c) => (
+                                        <SelectItem key={c.id} value={c.id}>
+                                            {c.firstName} {c.lastName}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        )}
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={handleLogout}
+                            className="h-8 w-8 text-muted-foreground"
+                        >
+                            <LogOut className="h-4 w-4" />
+                        </Button>
+                    </div>
                 </header>
 
                 <main className="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto pb-20 md:pb-8">

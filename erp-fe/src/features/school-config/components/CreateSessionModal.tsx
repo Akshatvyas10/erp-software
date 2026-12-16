@@ -1,10 +1,17 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, CalendarPlus } from "lucide-react";
+import { Loader2, CalendarPlus, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import queryKeys from "@/lib/queryKeys";
+import {
+    findOverlappingSession,
+    formatSessionMonthRange,
+    suggestNextSessionDates,
+} from "@/utils/academicSession";
+import { DatePicker } from "@/components/common/DatePicker";
 
 import { ResponsiveModal } from "@/components/common/ResponsiveModal";
 import { Button } from "@/components/ui/button";
@@ -34,13 +41,13 @@ import { createAcademicYear, type AcademicYear } from "../api/academicYearApi";
 const createSessionSchema = z
     .object({
         name: z.string().trim().min(4, "Session name is required (e.g. 2027-2028)").max(30),
-        startDate: z.string().min(1, "Start date is required"),
-        endDate: z.string().min(1, "End date is required"),
+        startDate: z.string().optional(),
+        endDate: z.string().optional(),
         activate: z.boolean(),
         carryForwardClassrooms: z.boolean(),
         sourceAcademicYearId: z.string().optional(),
     })
-    .refine((d) => new Date(d.endDate) > new Date(d.startDate), {
+    .refine((d) => !d.startDate || !d.endDate || new Date(d.endDate) > new Date(d.startDate), {
         message: "End date must be after start date",
         path: ["endDate"],
     })
@@ -57,38 +64,6 @@ interface CreateSessionModalProps {
     existingYears: AcademicYear[];
 }
 
-function suggestNextSession(existingYears: AcademicYear[]): {
-    name: string;
-    startDate: string;
-    endDate: string;
-    defaultSourceId: string;
-} {
-    const sorted = [...existingYears].sort(
-        (a, b) => new Date(b.endDate).getTime() - new Date(a.endDate).getTime()
-    );
-    const latest = sorted[0];
-    const current = existingYears.find((y) => y.isCurrent) || latest;
-
-    if (latest?.startDate) {
-        const startYear = new Date(latest.startDate).getFullYear() + 1;
-        const endYear = startYear + 1;
-        return {
-            name: `${startYear}-${endYear}`,
-            startDate: `${startYear}-04-01`,
-            endDate: `${endYear}-03-31`,
-            defaultSourceId: current?.id || "",
-        };
-    }
-
-    const nowYear = new Date().getFullYear();
-    return {
-        name: `${nowYear}-${nowYear + 1}`,
-        startDate: `${nowYear}-04-01`,
-        endDate: `${nowYear + 1}-03-31`,
-        defaultSourceId: "",
-    };
-}
-
 export function CreateSessionModal({
     open,
     onOpenChange,
@@ -96,8 +71,8 @@ export function CreateSessionModal({
 }: CreateSessionModalProps) {
     const queryClient = useQueryClient();
     const dispatch = useAppDispatch();
-
-    const defaults = useMemo(() => suggestNextSession(existingYears), [existingYears]);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    const defaults = useMemo(() => suggestNextSessionDates(existingYears), [existingYears]);
 
     const form = useForm<CreateSessionValues>({
         resolver: zodResolver(createSessionSchema),
@@ -111,22 +86,66 @@ export function CreateSessionModal({
         },
     });
 
+    useEffect(() => {
+        if (open) {
+            setSubmitError(null);
+            form.reset({
+                name: defaults.name,
+                startDate: defaults.startDate,
+                endDate: defaults.endDate,
+                activate: false,
+                carryForwardClassrooms: false,
+                sourceAcademicYearId: defaults.defaultSourceId,
+            });
+        }
+    }, [open, defaults, form]);
+
+    const watchedStartDate = useWatch({ control: form.control, name: "startDate" });
+    const watchedEndDate = useWatch({ control: form.control, name: "endDate" });
+    const effectiveStart = watchedStartDate || defaults.startDate;
+    const effectiveEnd = watchedEndDate || defaults.endDate;
+
+    const overlappingSession = useMemo(
+        () => findOverlappingSession(effectiveStart, effectiveEnd, existingYears),
+        [effectiveStart, effectiveEnd, existingYears]
+    );
+
+    const sessionPreviewRange = useMemo(
+        () =>
+            effectiveStart && effectiveEnd
+                ? formatSessionMonthRange({ startDate: effectiveStart, endDate: effectiveEnd })
+                : "",
+        [effectiveStart, effectiveEnd]
+    );
+
     const carryForward = useWatch({ control: form.control, name: "carryForwardClassrooms" });
 
     const createMutation = useMutation({
-        mutationFn: (values: CreateSessionValues) =>
-            createAcademicYear({
+        mutationFn: (values: CreateSessionValues) => {
+            const startDateVal = values.startDate || defaults.startDate;
+            const endDateVal = values.endDate || defaults.endDate;
+            const conflict = findOverlappingSession(startDateVal, endDateVal, existingYears);
+            if (conflict) {
+                throw new Error(
+                    `Selected dates overlap with existing session "${conflict.name}" (${conflict.startDate} to ${conflict.endDate}).`
+                );
+            }
+            return createAcademicYear({
                 name: values.name,
-                startDate: values.startDate,
-                endDate: values.endDate,
+                startDate: startDateVal,
+                endDate: endDateVal,
                 activate: values.activate,
                 carryForwardClassrooms: values.carryForwardClassrooms,
                 sourceAcademicYearId: values.carryForwardClassrooms ? values.sourceAcademicYearId : null,
-            }),
+            });
+        },
         onSuccess: (created) => {
+            setSubmitError(null);
             queryClient.invalidateQueries({ queryKey: ["academicYears"] });
             queryClient.invalidateQueries({ queryKey: ["academic-years"] });
+            queryClient.invalidateQueries({ queryKey: ["currentAcademicYear"] });
             queryClient.invalidateQueries({ queryKey: ["classrooms"] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.fees.all });
             if (created.isCurrent) {
                 dispatch(setActiveAcademicYearId(created.id));
             }
@@ -135,7 +154,9 @@ export function CreateSessionModal({
             onOpenChange(false);
         },
         onError: (err: unknown) => {
-            toast.error(getApiErrorMessage(err, "Failed to create academic session"));
+            const msg = getApiErrorMessage(err, "Failed to create academic session");
+            setSubmitError(msg);
+            toast.error(msg);
         },
     });
 
@@ -159,7 +180,7 @@ export function CreateSessionModal({
                     <Button
                         type="submit"
                         form="create-session-form"
-                        disabled={createMutation.isPending}
+                        disabled={createMutation.isPending || Boolean(overlappingSession)}
                         className="gap-2"
                     >
                         {createMutation.isPending ? (
@@ -197,10 +218,17 @@ export function CreateSessionModal({
                             control={form.control}
                             name="startDate"
                             render={({ field }) => (
-                                <FormItem>
+                                <FormItem className="flex flex-col">
                                     <FormLabel className="text-xs font-semibold">Start Date *</FormLabel>
                                     <FormControl>
-                                        <Input type="date" {...field} />
+                                        <DatePicker
+                                            value={field.value || ""}
+                                            onChange={(val) => {
+                                                setSubmitError(null);
+                                                field.onChange(val);
+                                            }}
+                                            placeholder="Pick start date"
+                                        />
                                     </FormControl>
                                     <FormMessage />
                                 </FormItem>
@@ -210,16 +238,47 @@ export function CreateSessionModal({
                             control={form.control}
                             name="endDate"
                             render={({ field }) => (
-                                <FormItem>
+                                <FormItem className="flex flex-col">
                                     <FormLabel className="text-xs font-semibold">End Date *</FormLabel>
                                     <FormControl>
-                                        <Input type="date" {...field} />
+                                        <DatePicker
+                                            value={field.value || ""}
+                                            onChange={(val) => {
+                                                setSubmitError(null);
+                                                field.onChange(val);
+                                            }}
+                                            placeholder="Pick end date"
+                                        />
                                     </FormControl>
                                     <FormMessage />
                                 </FormItem>
                             )}
                         />
                     </div>
+
+                    {overlappingSession && (
+                        <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <span>
+                                Overlap detected with session <strong>{overlappingSession.name}</strong> (
+                                {overlappingSession.startDate} to {overlappingSession.endDate}). Please choose a
+                                non-overlapping date range.
+                            </span>
+                        </div>
+                    )}
+
+                    {submitError && !overlappingSession && (
+                        <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">
+                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <span>{submitError}</span>
+                        </div>
+                    )}
+
+                    {sessionPreviewRange && (
+                        <p className="text-[11px] text-muted-foreground bg-muted/40 border border-border/60 rounded-lg px-2.5 py-1.5">
+                            Session Months: <strong className="text-foreground">{sessionPreviewRange}</strong>
+                        </p>
+                    )}
 
                     <FormField
                         control={form.control}

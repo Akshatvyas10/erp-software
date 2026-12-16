@@ -30,14 +30,17 @@ export const syncAcademicYearFromCalendar = async (payload: {
     return res.data.data;
 };
 
-export const activateAcademicYear = async (id: string): Promise<AcademicYear> => {
-    const res = await api.post(`/academic-years/${id}/activate`);
+export const activateAcademicYear = async (
+    id: string,
+    payload: { identifier: string; password: string }
+): Promise<AcademicYear> => {
+    const res = await api.post(`/academic-years/${id}/activate`, payload);
     return res.data.data;
 };
 
 export const updateAcademicYear = async (
     id: string,
-    data: { name?: string; notes?: string }
+    data: { name?: string; startDate?: string; endDate?: string; notes?: string }
 ): Promise<AcademicYear> => {
     const res = await api.patch(`/academic-years/${id}`, data);
     return res.data.data;

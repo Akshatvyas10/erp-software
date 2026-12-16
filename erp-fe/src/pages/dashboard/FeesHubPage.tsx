@@ -15,6 +15,9 @@ import InvoicesTable from '@/features/fees/components/InvoicesTable';
 import CollectPaymentDialog from '@/features/fees/components/CollectPaymentDialog';
 import StudentLedgerDrawer from '@/features/fees/components/StudentLedgerDrawer';
 import GenerateBulkInvoiceModal from '@/features/fees/components/GenerateBulkInvoiceModal';
+import GenerateSingleInvoiceModal from '@/features/fees/components/GenerateSingleInvoiceModal';
+import { BulkImportDialog } from '@/features/import/components/BulkImportDialog';
+import { Upload } from 'lucide-react';
 import CollectionTargetsCard from '@/features/fees/components/CollectionTargetsCard';
 import FeeStructuresTab from '@/features/fees/components/FeeStructuresTab';
 import FeeHeadsTab from '@/features/fees/components/FeeHeadsTab';
@@ -24,6 +27,7 @@ import FeeReportsTab from '@/features/fees/components/FeeReportsTab';
 import FeeRefundsTab from '@/features/fees/components/FeeRefundsTab';
 import PaymentReversalsTab from '@/features/fees/components/PaymentReversalsTab';
 import CounterHistoryTab from '@/features/fees/components/CounterHistoryTab';
+import FeeConcessionsTab from '@/features/fees/components/FeeConcessionsTab';
 import PrintReceiptModal from '@/features/fees/components/PrintReceiptModal';
 import { usePermissions } from '@/store/hooks';
 import { useSessionMode } from '@/hooks/useSessionMode';
@@ -38,6 +42,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Coins,
+  Award,
 } from 'lucide-react';
 
 export const FeesHubPage: React.FC = () => {
@@ -56,6 +61,8 @@ export const FeesHubPage: React.FC = () => {
 
   // Modals & Drawers
   const [isBulkInvoiceOpen, setIsBulkInvoiceOpen] = useState(false);
+  const [isOpeningImportOpen, setIsOpeningImportOpen] = useState(false);
+  const [isSingleInvoiceOpen, setIsSingleInvoiceOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<StudentInvoice | null>(null);
   const [ledgerStudentId, setLedgerStudentId] = useState<string | null>(null);
   const [printReceiptId, setPrintReceiptId] = useState<string | null>(null);
@@ -134,13 +141,31 @@ export const FeesHubPage: React.FC = () => {
         description="Collect school fees, issue itemized invoices, configure fee tiers and audit student accounts."
       >
         {canCreateFees && (
-          <Button
-            size="sm"
-            className="rounded-xl font-bold shadow-xs gap-1.5 text-xs"
-            onClick={() => setIsBulkInvoiceOpen(true)}
-          >
-            <Plus className="w-4 h-4" /> Issue Class Invoices
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl font-bold shadow-xs gap-1.5 text-xs"
+              onClick={() => setIsOpeningImportOpen(true)}
+            >
+              <Upload className="w-4 h-4" /> Opening Balances CSV
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-xl font-bold shadow-xs gap-1.5 text-xs"
+              onClick={() => setIsSingleInvoiceOpen(true)}
+            >
+              <Plus className="w-4 h-4" /> Single Invoice
+            </Button>
+            <Button
+              size="sm"
+              className="rounded-xl font-bold shadow-xs gap-1.5 text-xs"
+              onClick={() => setIsBulkInvoiceOpen(true)}
+            >
+              <Plus className="w-4 h-4" /> Issue Class Invoices
+            </Button>
+          </div>
         )}
       </PageHeader>
 
@@ -211,6 +236,12 @@ export const FeesHubPage: React.FC = () => {
             >
               <Coins className="h-4 w-4 text-emerald-600" /> Counter History
             </TabsTrigger>
+            <TabsTrigger
+              value="concessions"
+              className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-bold gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl py-1.5 sm:py-2 px-3 sm:px-4 transition-all"
+            >
+              <Award className="h-4 w-4 text-amber-600" /> Concessions
+            </TabsTrigger>
           </TabsList>
         </ScrollableTabsList>
 
@@ -232,7 +263,7 @@ export const FeesHubPage: React.FC = () => {
             onClearFilters={handleClearFilters}
           >
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-36 h-9 text-xs bg-background">
+              <SelectTrigger className="w-full sm:w-36 h-10 sm:h-9 text-xs bg-background">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -258,7 +289,7 @@ export const FeesHubPage: React.FC = () => {
             onCollectPayment={(inv) => setPaymentInvoice(inv)}
             onViewLedger={(sId) => setLedgerStudentId(sId)}
             onViewInvoiceDetails={(inv) => setLedgerStudentId(inv.studentId)}
-            onIssueInvoiceClick={() => setIsBulkInvoiceOpen(true)}
+            onIssueInvoiceClick={canCreateFees ? () => setIsBulkInvoiceOpen(true) : undefined}
           />
         </TabsContent>
 
@@ -320,6 +351,11 @@ export const FeesHubPage: React.FC = () => {
             onViewLedger={(sId) => setLedgerStudentId(sId)}
           />
         </TabsContent>
+
+        {/* Tab 10: Scholarships & Concessions */}
+        <TabsContent value="concessions" className="mt-4">
+          <FeeConcessionsTab structures={feeStructures} />
+        </TabsContent>
       </Tabs>
 
       {/* Modals & Drawers */}
@@ -345,10 +381,22 @@ export const FeesHubPage: React.FC = () => {
         academicYears={academicYears}
       />
 
+      <GenerateSingleInvoiceModal
+        isOpen={isSingleInvoiceOpen}
+        onClose={() => setIsSingleInvoiceOpen(false)}
+        feeHeads={feeHeads}
+        academicYears={academicYears}
+      />
+
       <PrintReceiptModal
         receiptId={printReceiptId}
         isOpen={!!printReceiptId}
         onClose={() => setPrintReceiptId(null)}
+      />
+      <BulkImportDialog
+        open={isOpeningImportOpen}
+        onOpenChange={setIsOpeningImportOpen}
+        importType="opening_fees"
       />
     </div>
   );

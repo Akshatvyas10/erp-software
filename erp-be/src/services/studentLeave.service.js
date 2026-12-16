@@ -3,6 +3,7 @@ import db from '../models/index.js';
 import { Op } from 'sequelize';
 import logger from '../utils/logger.js';
 import { enqueueEmailJob } from '../queues/email.queue.js';
+import { notifyLeaveStatusUpdate } from './notification.service.js';
 
 const {
     sequelize,
@@ -284,18 +285,19 @@ export const actionStudentLeave = async ({ requestId, action, decisionRemark, us
             logger.info(`[Student Leave] Synchronized 'LEAVE' attendance records for student ${request.studentId} from ${request.fromDate} to ${request.toDate}`);
         }
 
-        // Enqueue non-blocking email notification to student & parent
-        enqueueEmailJob('STUDENT_LEAVE_DECIDED', {
-            requestId: request.id,
-            status: actionUpper,
-            studentName: `${request.student?.firstName || ''} ${request.student?.lastName || ''}`,
-            studentEmail: request.student?.email,
-            guardianEmail: request.student?.guardianEmail,
+        // Non-blocking Email + SMS notification via centralized notification service
+        const stuName = `${request.student?.firstName || ''} ${request.student?.lastName || ''}`.trim() || 'Student';
+        notifyLeaveStatusUpdate({
+            recipientEmail: request.student?.guardianEmail || request.student?.email || null,
+            recipientPhone: request.student?.guardianPhone || request.student?.phone || null,
+            recipientName: stuName,
+            leaveType: 'Student Leave',
             fromDate: request.fromDate,
             toDate: request.toDate,
-            actionByName,
-            decisionRemark
-        });
+            status: actionUpper,
+            decisionRemark,
+            isStudent: true,
+        }).catch((e) => logger.warn(`[StudentLeave] Notification dispatch failed: ${e.message}`));
 
         return request;
     });

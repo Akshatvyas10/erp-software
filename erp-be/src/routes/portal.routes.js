@@ -43,6 +43,9 @@ router.use(
     requireRole('student', 'parent', 'guardian', 'admin', 'super_admin')
 );
 
+// Parent Multi-Child Endpoint
+router.get('/parent/children', portalController.getParentChildren);
+
 // Student/Guardian Portal Endpoints
 router.get('/student/me', portalController.getMyPortalProfile);
 router.get('/student/timetable', portalController.getMyTimetable);

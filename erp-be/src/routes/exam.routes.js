@@ -14,6 +14,20 @@ const reportCardParams = z.object({
     scheduleId: z.string().uuid('Invalid scheduleId'),
     studentId: z.string().uuid('Invalid studentId'),
 });
+const scheduleIdParams = z.object({
+    scheduleId: z.string().uuid('Invalid scheduleId'),
+});
+const coScholasticBody = z.object({
+    entries: z.array(z.object({
+        studentId: z.string().uuid(),
+        workEducation: z.string().trim().min(1).max(10).default('A'),
+        artEducation: z.string().trim().min(1).max(10).default('A'),
+        healthPhysical: z.string().trim().min(1).max(10).default('A'),
+        discipline: z.string().trim().min(1).max(10).default('A'),
+        attitudeValues: z.string().trim().min(1).max(10).default('A'),
+        teacherRemarks: z.string().trim().max(500).optional().nullable(),
+    })).min(1),
+});
 const createScheduleBody = z.object({
     name: z.string().trim().min(1, 'Schedule name is required').max(150),
     type: z.string().trim().min(1).max(60),
@@ -72,6 +86,10 @@ router.put('/grade-scale', requirePermission('exams', 'manage'), validateZod({ b
 router.get('/schedules', requirePermission('exams', 'read'), examController.listSchedules);
 router.get('/schedules/:id/results-matrix', requirePermission('exams', 'read'), validateZod({ params: idParam }), examController.getScheduleMatrix);
 router.get('/schedules/:scheduleId/report-card/:studentId/pdf', requirePermission('exams', 'read'), validateZod({ params: reportCardParams }), examController.downloadReportCardPdf);
+router.get('/schedules/:scheduleId/admit-card/:studentId/pdf', requirePermission('exams', 'read'), validateZod({ params: reportCardParams }), examController.downloadAdmitCardPdf);
+router.get('/schedules/:scheduleId/admit-cards/bulk-pdf', requirePermission('exams', 'read'), validateZod({ params: scheduleIdParams }), examController.downloadBulkAdmitCardsPdf);
+router.get('/schedules/:id/co-scholastic', requirePermission('exams', 'read'), validateZod({ params: idParam }), examController.getCoScholasticAssessments);
+router.put('/schedules/:id/co-scholastic', requirePermission('exams', 'update'), validateZod({ params: idParam, body: coScholasticBody }), examController.upsertCoScholasticAssessments);
 router.get('/:id/results', requirePermission('exams', 'read'), validateZod({ params: idParam }), examController.getResults);
 
 // Exam schedule management & automation

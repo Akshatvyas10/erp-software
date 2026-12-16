@@ -1,5 +1,6 @@
 'use strict';
 
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { Op } from 'sequelize';
 import db from '../models/index.js';
@@ -8,6 +9,8 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken, signResetToken }
 import { success, error } from '../utils/apiResponse.js';
 import logger from '../utils/logger.js';
 import permissionEmitter from '../events/permissionEmitter.js';
+import { notifyLoginOtp } from '../services/notification.service.js';
+import { recordAuditLog } from '../services/audit.service.js';
 import {
     createSession,
     validateSession,
@@ -66,26 +69,112 @@ const loadUserWithRoles = async (userId) => {
     });
 };
 
+const findUserByIdentifier = async (rawIdentifier, { activeOnly = false } = {}) => {
+    const identifier = String(rawIdentifier || '').trim();
+    if (!identifier) return null;
+    const identityOr = [
+        { userId: { [Op.iLike]: identifier } },
+        { email: identifier.toLowerCase() },
+        { phone: identifier },
+    ];
+    return User.findOne({
+        where: activeOnly ? { [Op.and]: [{ isActive: true }, { [Op.or]: identityOr }] } : { [Op.or]: identityOr },
+    });
+};
+
+const createAndSendLoginOtp = async (user, req) => {
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    otpStore.set(user.id, { otpHash, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0 });
+
+    let channelLabel = 'Email / SMS';
+    let channelsUsed = [];
+    try {
+        const dispatchResult = await notifyLoginOtp({
+            email: user.email || null,
+            phone: user.phone || null,
+            userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.userId,
+            otp,
+        });
+        channelLabel = dispatchResult?.channelLabel || channelLabel;
+        channelsUsed = dispatchResult?.channelsUsed || [];
+    } catch (notifyErr) {
+        logger.warn(`[Auth OTP] Dispatch warning for ${user.userId}: ${notifyErr.message}`);
+    }
+
+    if (process.env.NODE_ENV !== 'production' && channelsUsed.length === 0) {
+        logger.info(`[Auth OTP Dev] OTP for ${user.userId}: ${otp}`);
+    }
+
+    await recordAuditLog({
+        actorUserId: user.id,
+        action: 'AUTH_OTP_REQUESTED',
+        entityType: 'User',
+        entityId: user.id,
+        summary: { channelLabel },
+        req,
+    });
+
+    return { channelLabel };
+};
+
+const issueAuthSession = async ({ req, res, user, remember, auditAction = null, message = 'Login successful' }) => {
+    const fullUser = await loadUserWithRoles(user.id);
+    const roles = fullUser.Roles ? fullUser.Roles.map((r) => r.name) : [];
+    const permissions = fullUser.Roles
+        ? [...new Set(fullUser.Roles.flatMap((r) => (r.Permissions || []).map((p) => p.name)))]
+        : [];
+
+    const payload = buildTokenPayload(fullUser, roles, permissions);
+    const accessToken = signAccessToken(payload);
+    const refreshToken = signRefreshToken({ sub: user.id });
+
+    const decodedRefresh = verifyRefreshToken(refreshToken);
+    await createSession(user.id, decodedRefresh.jti, {
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+    });
+
+    const hashedRefresh = await bcrypt.hash(refreshToken, 10);
+    const existingTokens = user.refreshTokenHash
+        ? user.refreshTokenHash.split('||').filter(Boolean)
+        : [];
+    const updatedTokens = [...existingTokens.slice(-4), hashedRefresh].join('||');
+
+    await user.update({
+        loginAttempts: 0,
+        lockedUntil: null,
+        lastLoginAt: new Date(),
+        refreshTokenHash: updatedTokens,
+    });
+
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(remember));
+    permissionEmitter.emit('user:login', { userId: user.id });
+
+    if (auditAction) {
+        await recordAuditLog({
+            actorUserId: user.id,
+            action: auditAction,
+            entityType: 'User',
+            entityId: user.id,
+            summary: { userId: user.userId },
+            req,
+        });
+    }
+
+    logger.info(`User logged in: ${user.userId}`);
+
+    return success(res, {
+        accessToken,
+        user: fullUser.toSafeJSON(),
+    }, message);
+};
+
 // ─── POST /api/auth/login ─────────────────────────────────────────────────────
 const login = async (req, res, next) => {
     try {
         const { userId, password, remember } = req.body;
-        const identifier = (userId || '').trim();
-
-        // Allow login with either userId (case-insensitive) or email (case-insensitive)
-        const user = await User.findOne({
-            where: {
-                [Op.and]: [
-                    { isActive: true },
-                    {
-                        [Op.or]: [
-                            { userId: identifier },
-                            { email: identifier.toLowerCase() }
-                        ]
-                    }
-                ]
-            }
-        });
+        const user = await findUserByIdentifier(userId, { activeOnly: true });
         if (!user) return error(res, 'Invalid credentials', 401);
 
         if (user.isLocked()) {
@@ -108,47 +197,16 @@ const login = async (req, res, next) => {
             return error(res, `Invalid credentials. ${MAX_LOGIN_ATTEMPTS - attempts} attempt(s) remaining.`, 401);
         }
 
-        const fullUser = await loadUserWithRoles(user.id);
-        const roles = fullUser.Roles ? fullUser.Roles.map((r) => r.name) : [];
-        const permissions = fullUser.Roles
-            ? [...new Set(fullUser.Roles.flatMap((r) => (r.Permissions || []).map((p) => p.name)))]
-            : [];
+        if (user.mfaEnabled) {
+            const { channelLabel } = await createAndSendLoginOtp(user, req);
+            return success(
+                res,
+                { requiresOtp: true, channelLabel, userId: user.userId },
+                `2FA verification required. A 6-digit OTP has been sent via ${channelLabel}.`
+            );
+        }
 
-        const payload = buildTokenPayload(fullUser, roles, permissions);
-        const accessToken = signAccessToken(payload);
-        const refreshToken = signRefreshToken({ sub: user.id });
-
-        // Decode refresh token to grab its unique JTI and persist in Redis session store
-        const decodedRefresh = verifyRefreshToken(refreshToken);
-        await createSession(user.id, decodedRefresh.jti, {
-            ip: req.ip,
-            userAgent: req.headers['user-agent'],
-        });
-
-        const hashedRefresh = await bcrypt.hash(refreshToken, 10);
-        const existingTokens = user.refreshTokenHash
-            ? user.refreshTokenHash.split('||').filter(Boolean)
-            : [];
-        const updatedTokens = [...existingTokens.slice(-4), hashedRefresh].join('||');
-
-        await user.update({
-            loginAttempts: 0,
-            lockedUntil: null,
-            lastLoginAt: new Date(),
-            refreshTokenHash: updatedTokens,
-        });
-
-        res.cookie('refreshToken', refreshToken, getRefreshCookieOptions(remember));
-
-        // ── Fire login event → permission service pre-warms cache ──────────────
-        permissionEmitter.emit('user:login', { userId: user.id });
-
-        logger.info(`User logged in: ${user.userId}`);
-
-        return success(res, {
-            accessToken,
-            user: fullUser.toSafeJSON(),
-        }, 'Login successful');
+        return issueAuthSession({ req, res, user, remember, message: 'Login successful' });
 
     } catch (err) {
         next(err);
@@ -330,8 +388,12 @@ const forgotPassword = async (req, res, next) => {
         const resetLink = `${frontendUrl}/reset-password?token=${resetToken}`;
 
         try {
-            const { sendPasswordResetEmail } = await import('../services/email.service.js');
-            await sendPasswordResetEmail(user.email, resetLink);
+            const { notifyPasswordReset } = await import('../services/notification.service.js');
+            await notifyPasswordReset({
+                email: user.email,
+                phone: user.phone || null,
+                resetLink,
+            });
         } catch (emailErr) {
             logger.error(`[ForgotPassword] Failed to send email to ${user.email}: ${emailErr.message}`);
             return error(res, 'Failed to send password reset email. Please try again later.', 500);
@@ -388,5 +450,79 @@ const resetPassword = async (req, res, next) => {
     }
 };
 
-export { login, refresh, logout, logoutAll, me, forgotPassword, resetPassword };
+// In-memory OTP store (keyed by user.id) with 10-minute TTL and attempt limit
+const otpStore = new Map();
+const OTP_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * POST /api/auth/request-otp
+ * Generates and dispatches a 6-digit login OTP via Email/SMS (governed by SchoolConfig).
+ */
+const requestLoginOtp = async (req, res, next) => {
+    try {
+        const identifier = String(req.body.userId || req.body.identifier || '').trim();
+        if (!identifier) return error(res, 'User ID, email, or phone is required', 400);
+
+        const user = await findUserByIdentifier(identifier);
+
+        // Always return generic success message to prevent user enumeration
+        if (!user || !user.isActive) {
+            return success(res, { channelLabel: 'Email / SMS' }, 'If the account is active, a 6-digit OTP has been sent.');
+        }
+
+        const { channelLabel } = await createAndSendLoginOtp(user, req);
+        return success(res, { channelLabel }, 'If the account is active, a 6-digit OTP has been sent.');
+    } catch (err) {
+        next(err);
+    }
+};
+
+/**
+ * POST /api/auth/verify-otp
+ * Verifies a 6-digit OTP and issues an authenticated JWT + refresh cookie session.
+ */
+const verifyLoginOtp = async (req, res, next) => {
+    try {
+        const identifier = String(req.body.userId || req.body.identifier || '').trim();
+        const otp = String(req.body.otp || '').trim();
+        const remember = Boolean(req.body.remember);
+
+        if (!identifier || !otp) return error(res, 'User identifier and OTP are required', 400);
+
+        const user = await findUserByIdentifier(identifier);
+        if (!user || !user.isActive) return error(res, 'Invalid or expired OTP', 401);
+
+        const record = otpStore.get(user.id);
+        if (!record || record.expiresAt < Date.now()) {
+            otpStore.delete(user.id);
+            return error(res, 'OTP expired or not requested. Please request a new OTP.', 401);
+        }
+
+        if (record.attempts >= 5) {
+            otpStore.delete(user.id);
+            return error(res, 'Too many invalid OTP attempts. Please request a new OTP.', 429);
+        }
+
+        const candidateHash = crypto.createHash('sha256').update(otp).digest('hex');
+        if (candidateHash !== record.otpHash) {
+            record.attempts += 1;
+            return error(res, 'Invalid OTP code', 401);
+        }
+
+        otpStore.delete(user.id);
+
+        return issueAuthSession({
+            req,
+            res,
+            user,
+            remember,
+            auditAction: 'AUTH_OTP_LOGIN_SUCCESS',
+            message: 'OTP login successful',
+        });
+    } catch (err) {
+        next(err);
+    }
+};
+
+export { login, refresh, logout, logoutAll, me, forgotPassword, resetPassword, requestLoginOtp, verifyLoginOtp };
 

@@ -197,10 +197,11 @@ export interface StudentInvoice {
     account?: { id: string; firstName: string; lastName: string; email: string; avatar?: string };
   };
   classroom?: { id: string; name: string; grade: number; section: string };
-  academicYear?: { id: string; name: string; code: string; isCurrent: boolean };
+  academicYear?: { id: string; name: string; code?: string; startDate?: string; endDate?: string; isCurrent: boolean };
   items?: StudentInvoiceItem[];
   installments?: StudentInvoiceInstallment[];
   payments?: FeePayment[];
+  paymentsByMonth?: Record<string, number>;
   createdAt: string;
   updatedAt: string;
 }
@@ -488,6 +489,11 @@ export const feeApi = {
     items: Array<{ feeHeadId: string; title: string; amount: number; discountAmount?: number; notes?: string }>;
   }): Promise<StudentInvoice> => {
     const res = await api.post('/fees/invoices/single', payload);
+    return res.data.data;
+  },
+
+  cancelInvoice: async (invoiceId: string, reason?: string): Promise<StudentInvoice> => {
+    const res = await api.patch(`/fees/invoices/${invoiceId}/cancel`, { reason });
     return res.data.data;
   },
 

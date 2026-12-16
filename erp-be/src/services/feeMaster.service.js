@@ -100,7 +100,7 @@ class FeeMasterService {
         return FeeStructure.findAll({
             where,
             include: [
-                { model: AcademicYear, as: 'academicYear', attributes: ['id', 'name', 'isCurrent'] },
+                { model: AcademicYear, as: 'academicYear', attributes: ['id', 'name', 'startDate', 'endDate', 'isCurrent'] },
                 { model: AcademicClass, as: 'academicClass', attributes: ['id', 'name', 'code', 'orderIndex'] },
                 {
                     model: FeeStructureItem,
@@ -116,7 +116,7 @@ class FeeMasterService {
     async getFeeStructureById(id) {
         const structure = await FeeStructure.findByPk(id, {
             include: [
-                { model: AcademicYear, as: 'academicYear', attributes: ['id', 'name', 'isCurrent'] },
+                { model: AcademicYear, as: 'academicYear', attributes: ['id', 'name', 'startDate', 'endDate', 'isCurrent'] },
                 { model: AcademicClass, as: 'academicClass', attributes: ['id', 'name', 'code', 'orderIndex'] },
                 {
                     model: FeeStructureItem,

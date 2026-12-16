@@ -1,13 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CalendarIcon, Loader2 } from 'lucide-react';
-import { format } from 'date-fns';
+import { useQuery } from '@tanstack/react-query';
+import { CalendarDays, Loader2, Lock } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { getApiErrorMessage } from '../../lib/errorUtils';
 import { Button } from '../ui/button';
-import { Calendar } from '../ui/calendar';
+import { Badge } from '../ui/badge';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import {
     Form,
@@ -24,82 +24,113 @@ import {
     SelectTrigger,
     SelectValue,
 } from '../ui/select';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { toast } from 'sonner';
 import { useBulkGenerateHolidays } from '../../hooks/useEvents';
+import { useSessionMode } from '@/hooks/useSessionMode';
+import { fetchAcademicYears } from '@/features/school-config/api/academicYearApi';
+import { formatSessionMonthRange } from '@/utils/academicSession';
 
 const formSchema = z.object({
-    sessionStartDate: z.date().optional().refine((d): d is Date => d instanceof Date, { message: "Start date is required." }),
-    sessionEndDate: z.date().optional().refine((d): d is Date => d instanceof Date, { message: "End date is required." }),
+    academicYearId: z.string().min(1, 'Please select an academic session.'),
     saturdayRule: z.enum(['NONE', 'ALL', 'SECOND_FOURTH', 'HALF_DAY']),
     sundayRule: z.enum(['NONE', 'ALL']),
-}).refine(
-    (data) => Boolean(data.sessionStartDate && data.sessionEndDate && data.sessionStartDate < data.sessionEndDate),
-    {
-        message: "End date must be after start date",
-        path: ["sessionEndDate"]
-    }
-);
+});
 
-type FormInputValues = z.input<typeof formSchema>;
-type FormOutputValues = z.output<typeof formSchema>;
+type FormValues = z.infer<typeof formSchema>;
 
 interface BulkHolidayDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }
 
+const getSessionStoredRules = (sessionId?: string | null): { saturdayRule: FormValues['saturdayRule']; sundayRule: FormValues['sundayRule'] } => {
+    if (!sessionId) return { saturdayRule: 'NONE', sundayRule: 'ALL' };
+    try {
+        const stored = localStorage.getItem(`calendarSessionSetup:${sessionId}`);
+        if (!stored) return { saturdayRule: 'NONE', sundayRule: 'ALL' };
+        const parsed = JSON.parse(stored);
+        return {
+            saturdayRule: parsed?.saturdayRule || 'NONE',
+            sundayRule: parsed?.sundayRule || 'ALL',
+        };
+    } catch {
+        return { saturdayRule: 'NONE', sundayRule: 'ALL' };
+    }
+};
+
 export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps) {
-    const [isStartDateOpen, setIsStartDateOpen] = useState(false);
-    const [isEndDateOpen, setIsEndDateOpen] = useState(false);
-
     const { mutate: generateHolidays, isPending } = useBulkGenerateHolidays();
+    const { selectedSession, currentSession } = useSessionMode();
 
-    const getStoredValues = () => {
-        try {
-            const stored = localStorage.getItem('calendarSessionSetup');
-            return stored ? JSON.parse(stored) : null;
-        } catch {
-            return null;
-        }
-    };
+    const { data: academicYears = [] } = useQuery({
+        queryKey: ['academic-years'],
+        queryFn: fetchAcademicYears,
+        enabled: open,
+    });
 
-    const storedVals = getStoredValues();
+    const defaultSessionId = selectedSession?.id || currentSession?.id || academicYears[0]?.id || '';
 
-    const form = useForm<FormInputValues, unknown, FormOutputValues>({
+    const form = useForm<FormValues>({
         resolver: zodResolver(formSchema),
         defaultValues: {
-            saturdayRule: storedVals?.saturdayRule || 'NONE',
-            sundayRule: storedVals?.sundayRule || 'ALL',
-            sessionStartDate: storedVals?.sessionStartDate ? new Date(storedVals.sessionStartDate) : undefined,
-            sessionEndDate: storedVals?.sessionEndDate ? new Date(storedVals.sessionEndDate) : undefined,
+            academicYearId: defaultSessionId,
+            ...getSessionStoredRules(defaultSessionId),
         },
     });
 
+    // Re-populate form whenever modal opens or selected session changes — never leak stale values across sessions
     useEffect(() => {
-        if (open) {
-            const stored = getStoredValues();
-            form.reset({
-                saturdayRule: stored?.saturdayRule || 'NONE',
-                sundayRule: stored?.sundayRule || 'ALL',
-                sessionStartDate: stored?.sessionStartDate ? new Date(stored.sessionStartDate) : undefined,
-                sessionEndDate: stored?.sessionEndDate ? new Date(stored.sessionEndDate) : undefined,
-            });
-        }
-    }, [open, form]);
+        if (!open) return;
+        const targetId = selectedSession?.id || currentSession?.id || academicYears[0]?.id || '';
+        const rules = getSessionStoredRules(targetId);
+        form.reset({
+            academicYearId: targetId,
+            saturdayRule: rules.saturdayRule,
+            sundayRule: rules.sundayRule,
+        });
+    }, [open, selectedSession?.id, currentSession?.id, academicYears, form]);
 
-    const onSubmit = (data: FormOutputValues) => {
-        if (!data.sessionStartDate || !data.sessionEndDate) return;
+    const watchedYearId = useWatch({ control: form.control, name: 'academicYearId' });
+    const resolvedFormSession = useMemo(
+        () =>
+            academicYears.find((y) => y.id === watchedYearId) ||
+            (selectedSession?.id === watchedYearId ? selectedSession : null) ||
+            currentSession ||
+            null,
+        [academicYears, watchedYearId, selectedSession, currentSession]
+    );
+
+    const isSelectedSessionReadOnly = Boolean(
+        resolvedFormSession && (!resolvedFormSession.isCurrent || resolvedFormSession.status === 'COMPLETED')
+    );
+
+    const handleSessionSelect = (sessionId: string) => {
+        const rules = getSessionStoredRules(sessionId);
+        form.setValue('academicYearId', sessionId, { shouldValidate: true });
+        form.setValue('saturdayRule', rules.saturdayRule);
+        form.setValue('sundayRule', rules.sundayRule);
+    };
+
+    const onSubmit = (data: FormValues) => {
         generateHolidays(
             {
-                sessionStartDate: data.sessionStartDate.toISOString(),
-                sessionEndDate: data.sessionEndDate.toISOString(),
-                saturdayRule: data.saturdayRule || 'NONE',
-                sundayRule: data.sundayRule || 'ALL',
+                academicYearId: data.academicYearId,
+                saturdayRule: data.saturdayRule,
+                sundayRule: data.sundayRule,
             },
             {
                 onSuccess: (res) => {
-                    localStorage.setItem('calendarSessionSetup', JSON.stringify(data));
+                    try {
+                        localStorage.setItem(
+                            `calendarSessionSetup:${data.academicYearId}`,
+                            JSON.stringify({
+                                saturdayRule: data.saturdayRule,
+                                sundayRule: data.sundayRule,
+                            })
+                        );
+                    } catch {
+                        // Ignore storage quota errors
+                    }
                     toast.success(res.message || 'Holidays generated successfully');
                     onOpenChange(false);
                 },
@@ -110,16 +141,10 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
         );
     };
 
-    const labelCls = "text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 text-foreground";
-    const inputCls = "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+    const labelCls = 'text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 text-foreground';
+    const inputCls = 'flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 
-    const startDateVal = useWatch({ control: form.control, name: "sessionStartDate" });
-    const endDateVal = useWatch({ control: form.control, name: "sessionEndDate" });
-    const previewYearName = startDateVal && endDateVal && startDateVal < endDateVal
-        ? (startDateVal.getFullYear() === endDateVal.getFullYear()
-            ? `${startDateVal.getFullYear()}`
-            : `${startDateVal.getFullYear()}-${String(endDateVal.getFullYear()).slice(-2)}`)
-        : null;
+    const sessionRangeText = resolvedFormSession ? formatSessionMonthRange(resolvedFormSession) : '';
 
     return (
         <ResponsiveModal
@@ -129,95 +154,92 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                 if (!isOpen) form.reset();
             }}
             title="Academic Session & Holiday Setup"
-            description="Set your academic session dates. Automatically provisions and keeps the school Academic Year synchronized while scheduling session holidays."
+            description="Select an academic session and configure recurring weekend holiday rules."
             maxWidth="sm:max-w-[450px]"
+            footer={
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full">
+                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        form="bulk-holiday-form"
+                        className="w-full sm:w-auto"
+                        disabled={isPending || isSelectedSessionReadOnly || !watchedYearId}
+                    >
+                        {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        Generate Holidays
+                    </Button>
+                </div>
+            }
         >
             <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                        {previewYearName && (
-                            <div className="flex items-center justify-between p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-xs">
-                                <span className="font-medium text-foreground">Target Academic Year:</span>
-                                <span className="font-extrabold text-primary tracking-wide px-2 py-0.5 rounded-md bg-background border border-primary/20">
-                                    {previewYearName}
+                <form id="bulk-holiday-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <FormField
+                        control={form.control}
+                        name="academicYearId"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FormLabel className={labelCls}>Academic Session</FormLabel>
+                                <Select
+                                    value={field.value}
+                                    onValueChange={handleSessionSelect}
+                                >
+                                    <FormControl>
+                                        <SelectTrigger className={cn(inputCls, 'bg-muted/50 border border-border/50')}>
+                                            <SelectValue placeholder="Select academic session" />
+                                        </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                        {academicYears.map((yr) => (
+                                            <SelectItem key={yr.id} value={yr.id}>
+                                                <div className="flex items-center gap-2">
+                                                    <span>{yr.name}</span>
+                                                    {yr.isCurrent && (
+                                                        <Badge variant="secondary" className="text-[9px] px-1.5 py-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                                            Active
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <FormMessage />
+                            </FormItem>
+                        )}
+                    />
+
+                    {resolvedFormSession && (
+                        <div className="flex items-center justify-between p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-xs">
+                            <div className="flex items-center gap-2">
+                                <CalendarDays className="w-4 h-4 text-primary shrink-0" />
+                                <span className="font-medium text-foreground">
+                                    {sessionRangeText || resolvedFormSession.name}
                                 </span>
                             </div>
-                        )}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <FormField control={form.control} name="sessionStartDate" render={({ field }) => (
-                                <FormItem className="flex flex-col">
-                                    <FormLabel className={labelCls} style={{ marginBottom: '6px' }}>Session Start</FormLabel>
-                                    <Popover modal={true} open={isStartDateOpen} onOpenChange={setIsStartDateOpen}>
-                                        <PopoverTrigger asChild>
-                                            <FormControl>
-                                                <Button
-                                                    type="button"
-                                                    variant={"outline"}
-                                                    className={cn(
-                                                        "w-full h-9 pl-3 text-left font-normal border border-border/50 bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring",
-                                                        !field.value && "text-muted-foreground"
-                                                    )}
-                                                >
-                                                    {field.value ? format(field.value, "PPP") : <span>Pick a date</span>}
-                                                    <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                                                </Button>
-                                            </FormControl>
-                                        </PopoverTrigger>
-                                        <PopoverContent className="w-auto p-0" align="start">
-                                            <Calendar
-                                                mode="single"
-                                                selected={field.value}
-                                                onSelect={(date) => {
-                                                    field.onChange(date);
-                                                    setIsStartDateOpen(false);
-                                                }}
-                                            />
-                                        </PopoverContent>
-                                    </Popover>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
-
-                            <FormField control={form.control} name="sessionEndDate" render={({ field }) => (
-                                <FormItem className="flex flex-col">
-                                    <FormLabel className={labelCls} style={{ marginBottom: '6px' }}>Session End</FormLabel>
-                                    <Popover modal={true} open={isEndDateOpen} onOpenChange={setIsEndDateOpen}>
-                                        <PopoverTrigger asChild>
-                                            <FormControl>
-                                                <Button
-                                                    type="button"
-                                                    variant={"outline"}
-                                                    className={cn(
-                                                        "w-full h-9 pl-3 text-left font-normal border border-border/50 bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring",
-                                                        !field.value && "text-muted-foreground"
-                                                    )}
-                                                >
-                                                    {field.value ? format(field.value, "PPP") : <span>Pick a date</span>}
-                                                    <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                                                </Button>
-                                            </FormControl>
-                                        </PopoverTrigger>
-                                        <PopoverContent className="w-auto p-0" align="start">
-                                            <Calendar
-                                                mode="single"
-                                                selected={field.value}
-                                                onSelect={(date) => {
-                                                    field.onChange(date);
-                                                    setIsEndDateOpen(false);
-                                                }}
-                                            />
-                                        </PopoverContent>
-                                    </Popover>
-                                    <FormMessage />
-                                </FormItem>
-                            )} />
+                            <Badge variant="outline" className="font-mono text-[10px] bg-background">
+                                {resolvedFormSession.name}
+                            </Badge>
                         </div>
+                    )}
 
-                        <FormField control={form.control} name="sundayRule" render={({ field }) => (
+                    {isSelectedSessionReadOnly && (
+                        <div className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300">
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span>This session is inactive/read-only. Activate it before generating holidays.</span>
+                        </div>
+                    )}
+
+                    <FormField
+                        control={form.control}
+                        name="sundayRule"
+                        render={({ field }) => (
                             <FormItem>
                                 <FormLabel className={labelCls}>Sundays</FormLabel>
-                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                <Select onValueChange={field.onChange} value={field.value}>
                                     <FormControl>
-                                        <SelectTrigger className={cn(inputCls, "bg-muted/50 border border-border/50")}>
+                                        <SelectTrigger className={cn(inputCls, 'bg-muted/50 border border-border/50')}>
                                             <SelectValue placeholder="Select Sunday rule" />
                                         </SelectTrigger>
                                     </FormControl>
@@ -228,14 +250,18 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                                 </Select>
                                 <FormMessage />
                             </FormItem>
-                        )} />
+                        )}
+                    />
 
-                        <FormField control={form.control} name="saturdayRule" render={({ field }) => (
+                    <FormField
+                        control={form.control}
+                        name="saturdayRule"
+                        render={({ field }) => (
                             <FormItem>
                                 <FormLabel className={labelCls}>Saturdays</FormLabel>
-                                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                <Select onValueChange={field.onChange} value={field.value}>
                                     <FormControl>
-                                        <SelectTrigger className={cn(inputCls, "bg-muted/50 border border-border/50")}>
+                                        <SelectTrigger className={cn(inputCls, 'bg-muted/50 border border-border/50')}>
                                             <SelectValue placeholder="Select Saturday rule" />
                                         </SelectTrigger>
                                     </FormControl>
@@ -248,19 +274,11 @@ export function BulkHolidayDialog({ open, onOpenChange }: BulkHolidayDialogProps
                                 </Select>
                                 <FormMessage />
                             </FormItem>
-                        )} />
+                        )}
+                    />
 
-                        <div className="pt-4 flex justify-end space-x-2">
-                            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                                Cancel
-                            </Button>
-                            <Button type="submit" disabled={isPending}>
-                                {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                Generate Holidays
-                            </Button>
-                        </div>
-                    </form>
-                </Form>
+                </form>
+            </Form>
         </ResponsiveModal>
     );
 }

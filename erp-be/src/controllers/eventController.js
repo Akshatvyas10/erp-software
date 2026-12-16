@@ -1,7 +1,10 @@
 import db from '../models/index.js';
-const { CalendarEvent, User, Classroom, EventType, Student, ClassroomStudent } = db;
+const { CalendarEvent, User, Classroom, EventType, Student, ClassroomStudent, AcademicYear } = db;
 import { success, error } from '../utils/apiResponse.js';
 import { syncFromCalendarSession } from '../services/academicYearService.js';
+import { notifyCalendarEventNotice } from '../services/notification.service.js';
+import { createAndScheduleNotification } from '../services/notificationScheduler.service.js';
+import { parseDateParts, formatDateOnly } from '../utils/academicSession.js';
 import logger from '../utils/logger.js';
 import { Op } from 'sequelize';
 import {
@@ -135,9 +138,28 @@ export const createEvent = async (req, res, next) => {
             status: data.status,
             target_audience: data.targetAudience,
             target_class_id: data.targetClassId,
+            sendSms: Boolean(data.sendSms),
+            sendEmail: data.sendEmail !== false,
             academicYearId: req.academicYearId || null,
             created_by: req.user.id
         });
+
+        if (event.status === 'PUBLISHED') {
+            createAndScheduleNotification({
+                payload: {
+                    title: `${event.type}: ${event.title}`,
+                    message: event.description || `${event.title} on ${new Date(event.start_date).toISOString().slice(0, 10)}.`,
+                    featureKey: 'CALENDAR_EVENTS',
+                    sendEmail: event.sendEmail !== false,
+                    sendSms: Boolean(event.sendSms),
+                    mode: 'BULK',
+                    targetAudience: event.target_audience || 'ALL',
+                    targetClassId: event.target_class_id || null,
+                    scheduledFor: data.scheduledFor || null,
+                },
+                req,
+            }).catch((err) => logger.warn(`[EventNotification] Failed: ${err.message}`));
+        }
 
         return success(res, event, 'Event created successfully', 201);
     } catch (err) {
@@ -171,7 +193,26 @@ export const updateEvent = async (req, res, next) => {
             status: data.status !== undefined ? data.status : event.status,
             target_audience: data.targetAudience !== undefined ? data.targetAudience : event.target_audience,
             target_class_id: data.targetClassId !== undefined ? data.targetClassId : event.target_class_id,
+            sendSms: data.sendSms !== undefined ? Boolean(data.sendSms) : event.sendSms,
+            sendEmail: data.sendEmail !== undefined ? Boolean(data.sendEmail) : event.sendEmail,
         });
+
+        if (event.status === 'PUBLISHED') {
+            createAndScheduleNotification({
+                payload: {
+                    title: `${event.type}: ${event.title}`,
+                    message: event.description || `${event.title} on ${new Date(event.start_date).toISOString().slice(0, 10)}.`,
+                    featureKey: 'CALENDAR_EVENTS',
+                    sendEmail: event.sendEmail !== false,
+                    sendSms: Boolean(event.sendSms),
+                    mode: 'BULK',
+                    targetAudience: event.target_audience || 'ALL',
+                    targetClassId: event.target_class_id || null,
+                    scheduledFor: data.scheduledFor || null,
+                },
+                req,
+            }).catch((err) => logger.warn(`[EventNotification] Failed: ${err.message}`));
+        }
 
         return success(res, event, 'Event updated successfully');
     } catch (err) {
@@ -223,29 +264,50 @@ export const bulkGenerateHolidays = async (req, res, next) => {
             return error(res, 'Only administrators can bulk generate holidays', 403);
         }
 
-        const { sessionStartDate, sessionEndDate, saturdayRule, sundayRule } = req.body;
-        const start = parseISO(sessionStartDate);
-        const end = parseISO(sessionEndDate);
-        
+        const { academicYearId: bodyYearId, sessionStartDate, sessionEndDate, saturdayRule, sundayRule } = req.body;
+
+        // Resolve target AcademicYear from explicit payload ID, session header, or active session
+        const requestedYearId = bodyYearId || req.academicYearId || null;
+        let targetYear = requestedYearId
+            ? await AcademicYear.findByPk(requestedYearId)
+            : (req.academicYear || await AcademicYear.findOne({ where: { isCurrent: true } }));
+
+        if (bodyYearId && !targetYear) {
+            return error(res, 'Selected academic session was not found', 404);
+        }
+
+        if (targetYear && (!targetYear.isCurrent || targetYear.status === 'COMPLETED')) {
+            return error(res, 'Cannot modify holidays in a historical / non-active academic session', 403);
+        }
+
+        const effectiveStartRaw = sessionStartDate || targetYear?.startDate;
+        const effectiveEndRaw = sessionEndDate || targetYear?.endDate;
+        const startParts = parseDateParts(effectiveStartRaw);
+        const endParts = parseDateParts(effectiveEndRaw);
+
+        if (!startParts || !endParts) {
+            return error(res, 'Active academic session must have valid start and end boundaries', 400);
+        }
+
+        const start = new Date(Date.UTC(startParts.year, startParts.monthIndex, startParts.day));
+        const end = new Date(Date.UTC(endParts.year, endParts.monthIndex, endParts.day));
+
         if (start >= end) {
             return error(res, 'Session start date must be before end date', 400);
         }
 
-        // 1. Delete existing auto-generated events for this time range
-        const deleteStart = new Date(start.getFullYear(), 0, 1);
-        const deleteEnd = new Date(end.getFullYear(), 11, 31, 23, 59, 59);
+        const resolvedSessionId = targetYear?.id || req.academicYearId || null;
 
-        await CalendarEvent.destroy({
-            where: {
-                is_auto_generated: true,
-                start_date: {
-                    [Op.gte]: deleteStart
-                },
-                end_date: {
-                    [Op.lte]: deleteEnd
-                }
-            }
-        });
+        // 1. Delete existing auto-generated events scoped to this session and date window
+        const deleteWhere = {
+            is_auto_generated: true,
+            start_date: { [Op.gte]: startOfDay(start) },
+            end_date: { [Op.lte]: endOfDay(end) },
+        };
+        if (resolvedSessionId) {
+            deleteWhere.academicYearId = resolvedSessionId;
+        }
+        await CalendarEvent.destroy({ where: deleteWhere });
 
         const eventsToCreate = [];
         const creatorId = req.user.id;
@@ -264,6 +326,7 @@ export const bulkGenerateHolidays = async (req, res, next) => {
                 day_type: 'HOLIDAY',
                 status: 'PUBLISHED',
                 target_audience: 'ALL',
+                academicYearId: resolvedSessionId,
                 created_by: creatorId,
                 is_auto_generated: true
             });
@@ -282,6 +345,7 @@ export const bulkGenerateHolidays = async (req, res, next) => {
                     day_type: 'HOLIDAY',
                     status: 'PUBLISHED',
                     target_audience: 'ALL',
+                    academicYearId: resolvedSessionId,
                     created_by: creatorId,
                     is_auto_generated: true
                 });
@@ -310,6 +374,7 @@ export const bulkGenerateHolidays = async (req, res, next) => {
                         day_type: saturdayRule === 'HALF_DAY' ? 'HALF_DAY' : 'HOLIDAY',
                         status: 'PUBLISHED',
                         target_audience: 'ALL',
+                        academicYearId: resolvedSessionId,
                         created_by: creatorId,
                         is_auto_generated: true
                     });
@@ -320,17 +385,19 @@ export const bulkGenerateHolidays = async (req, res, next) => {
         // 4. Bulk insert
         await CalendarEvent.bulkCreate(eventsToCreate);
 
-        // 5. Automatically synchronize Academic Year boundaries and status
-        let syncedAcademicYear = null;
-        try {
-            syncedAcademicYear = await syncFromCalendarSession({
-                sessionStartDate,
-                sessionEndDate,
-                userId: creatorId,
-            });
-            logger.info(`[AcademicYearSync] Synchronized academic year ${syncedAcademicYear.name} (${syncedAcademicYear.status})`);
-        } catch (syncErr) {
-            logger.error('[AcademicYearSync] Failed to sync academic year from calendar session:', syncErr);
+        // 5. Synchronize Academic Year only if explicit dates were sent
+        let syncedAcademicYear = targetYear || null;
+        if (sessionStartDate && sessionEndDate) {
+            try {
+                syncedAcademicYear = await syncFromCalendarSession({
+                    sessionStartDate: formatDateOnly(startParts),
+                    sessionEndDate: formatDateOnly(endParts),
+                    userId: creatorId,
+                });
+                logger.info(`[AcademicYearSync] Synchronized academic year ${syncedAcademicYear.name} (${syncedAcademicYear.status})`);
+            } catch (syncErr) {
+                logger.error('[AcademicYearSync] Failed to sync academic year from calendar session:', syncErr);
+            }
         }
 
         return success(
@@ -339,7 +406,7 @@ export const bulkGenerateHolidays = async (req, res, next) => {
                 generatedCount: eventsToCreate.length,
                 academicYear: syncedAcademicYear,
             },
-            'Holidays and Academic Year synchronized successfully',
+            'Holidays generated successfully',
             201
         );
     } catch (err) {

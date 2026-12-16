@@ -4,7 +4,13 @@ import {
     updateSchoolConfig, 
     updateSmtpConfig, 
     testEmailConnection, 
-    updateTheme 
+    updateTheme,
+    updateNotificationSettings,
+    testSmsConnection,
+    updateGradeScaleSettings,
+    updateFeePolicySettings,
+    updateNumberingSettings,
+    getSchoolAuditLogs,
 } from '../controllers/schoolConfig.controller.js';
 import authenticate from '../middlewares/authenticate.js';
 import { requireRole } from '../middlewares/authorize.js';
@@ -47,6 +53,50 @@ router.put(
     authenticate,
     requireRole('admin', 'super_admin'),
     updateTheme
+);
+
+router.post(
+    '/test-sms',
+    authenticate,
+    requireRole('admin', 'super_admin'),
+    testSmsConnection
+);
+
+router.put(
+    '/grade-scale',
+    authenticate,
+    requireRole('admin', 'super_admin'),
+    updateGradeScaleSettings
+);
+
+router.put(
+    '/fee-policy',
+    authenticate,
+    requireRole('admin', 'super_admin'),
+    updateFeePolicySettings
+);
+
+router.put(
+    '/numbering',
+    authenticate,
+    requireRole('admin', 'super_admin'),
+    updateNumberingSettings
+);
+
+// Update Master SMS & Email Notification Toggles (Admin only)
+router.put(
+    '/notifications',
+    authenticate,
+    requireRole('admin', 'super_admin'),
+    updateNotificationSettings
+);
+
+// Role-scoped Audit Log Viewer
+router.get(
+    '/audit-logs',
+    authenticate,
+    requireRole('admin', 'super_admin', 'principal'),
+    getSchoolAuditLogs
 );
 
 export default router;

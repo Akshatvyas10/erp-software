@@ -11,6 +11,7 @@ import { success, error } from '../utils/apiResponse.js';
 import { ClassroomService } from '../services/classroomService.js';
 import { ExamScheduleAutomationService } from '../services/examScheduleAutomationService.js';
 import { TeacherAvailabilityService } from '../services/teacherAvailability.service.js';
+import { getSessionMonthCount, resolveDateInSessionMonth } from '../utils/academicSession.js';
 
 const studentAccount = () => ({
     model: User, as: 'account',
@@ -342,15 +343,12 @@ const createClassroom = async (req, res, next) => {
             });
 
             if (rule) {
-                // Find session start date to calculate monthly dates or fallback to academic year boundaries
-                let sessionStartDate = new Date();
+                // Find session boundaries dynamically to calculate monthly dates
                 const yearRecord = await AcademicYear.findOne({
                     where: { name: academicYear },
                     transaction: t
                 });
-                if (yearRecord?.startDate) {
-                    sessionStartDate = new Date(yearRecord.startDate);
-                }
+                const totalSessionMonths = getSessionMonthCount(yearRecord, 12);
 
                 const eventsToCreate = [];
                 const creatorId = req.user?.id || (classTeacherId ? (await Teacher.findByPk(classTeacherId, { transaction: t }))?.userId : null);
@@ -363,12 +361,10 @@ const createClassroom = async (req, res, next) => {
                             const monthOffset = template.monthOffset || (i + 1);
                             const duration = template.durationDays || 2;
 
-                            const sDate = new Date(sessionStartDate);
-                            sDate.setMonth(sDate.getMonth() + monthOffset - 1);
-                            sDate.setDate(15); // Standard mid-month test slot
+                            const sDate = resolveDateInSessionMonth(yearRecord, monthOffset, 15);
 
                             const eDate = new Date(sDate);
-                            eDate.setDate(sDate.getDate() + (duration - 1));
+                            eDate.setUTCDate(sDate.getUTCDate() + (duration - 1));
 
                             eventsToCreate.push({
                                 title: `${name} - ${section}: ${template.name || `Periodic Test ${i + 1}`}`,
@@ -391,15 +387,13 @@ const createClassroom = async (req, res, next) => {
                     if (Array.isArray(rule.examTemplates) && rule.examTemplates.length > 0) {
                         for (let i = 0; i < rule.examTemplates.length; i++) {
                             const template = rule.examTemplates[i];
-                            const monthOffset = template.monthOffset || (i + 1) * Math.floor(12 / (rule.totalExamsPerYear + 1));
+                            const monthOffset = template.monthOffset || (i + 1) * Math.max(1, Math.floor(totalSessionMonths / (rule.totalExamsPerYear + 1)));
                             const duration = template.durationDays || 5;
 
-                            const sDate = new Date(sessionStartDate);
-                            sDate.setMonth(sDate.getMonth() + monthOffset - 1);
-                            sDate.setDate(20); // Standard examination period slot
+                            const sDate = resolveDateInSessionMonth(yearRecord, monthOffset, 20);
 
                             const eDate = new Date(sDate);
-                            eDate.setDate(sDate.getDate() + (duration - 1));
+                            eDate.setUTCDate(sDate.getUTCDate() + (duration - 1));
 
                             eventsToCreate.push({
                                 title: `${name} - ${section}: ${template.name || `Exam ${i + 1}`}`,

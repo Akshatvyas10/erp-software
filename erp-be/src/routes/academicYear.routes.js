@@ -3,7 +3,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import authenticate from '../middlewares/authenticate.js';
-import { requireRole } from '../middlewares/authorize.js';
+import { requireRole, requireRoleOrPermission } from '../middlewares/authorize.js';
+import { preventHistoricalSessionWrite } from '../middlewares/sessionContext.js';
 import validateZod from '../middlewares/zodValidator.js';
 import * as academicYearController from '../controllers/academicYearController.js';
 
@@ -16,13 +17,15 @@ const syncBody = z.object({
 });
 const updateYearBody = z.object({
     name: z.string().trim().min(1).max(60).optional(),
+    startDate: z.string().trim().optional(),
+    endDate: z.string().trim().optional(),
     notes: z.string().trim().max(1000).optional().nullable(),
 });
 
 const createYearBody = z.object({
     name: z.string().trim().min(4).max(30),
-    startDate: z.string().trim().min(1),
-    endDate: z.string().trim().min(1),
+    startDate: z.string().trim().optional(),
+    endDate: z.string().trim().optional(),
     notes: z.string().trim().max(1000).optional().nullable(),
     activate: z.boolean().optional(),
     carryForwardClassrooms: z.boolean().optional(),
@@ -41,16 +44,18 @@ router.get('/current', authenticate, academicYearController.getCurrentYear);
 router.post(
     '/',
     authenticate,
-    requireRole('admin', 'super_admin'),
+    preventHistoricalSessionWrite,
+    requireRoleOrPermission(['admin', 'super_admin'], 'academic_session', 'create'),
     validateZod({ body: createYearBody }),
     academicYearController.createYear
 );
 
-// Management routes require admin role
+// Management routes require admin/permission
 router.post(
     '/sync-calendar',
     authenticate,
-    requireRole('admin', 'super_admin'),
+    preventHistoricalSessionWrite,
+    requireRoleOrPermission(['admin', 'super_admin'], 'academic_session', 'create'),
     validateZod({ body: syncBody }),
     academicYearController.syncFromCalendar
 );
@@ -58,15 +63,16 @@ router.post(
 router.post(
     '/:id/activate',
     authenticate,
-    requireRole('admin', 'super_admin'),
-    validateZod({ params: idParam }),
+    requireRoleOrPermission(['admin', 'super_admin'], 'academic_session', 'status_update'),
+    validateZod({ params: idParam, body: z.object({ identifier: z.string().trim().min(1, 'User ID or Email is required'), password: z.string().min(1, 'Password is required') }) }),
     academicYearController.activateYear
 );
 
 router.patch(
     '/:id',
     authenticate,
-    requireRole('admin', 'super_admin'),
+    preventHistoricalSessionWrite,
+    requireRoleOrPermission(['admin', 'super_admin'], 'academic_session', 'status_update'),
     validateZod({ params: idParam, body: updateYearBody }),
     academicYearController.updateYear
 );
@@ -74,6 +80,7 @@ router.patch(
 router.delete(
     '/:id',
     authenticate,
+    preventHistoricalSessionWrite,
     requireRole('admin', 'super_admin'),
     validateZod({ params: idParam, body: deleteYearBody }),
     academicYearController.deleteYear

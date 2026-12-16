@@ -4,7 +4,7 @@ import api from "@/lib/api";
 import { useAuth } from "@/store/hooks";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Award, Printer, Download, Loader2 } from "lucide-react";
+import { Award, Printer, Download, Loader2, IdCard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
@@ -16,16 +16,27 @@ interface ExamScoreItem {
     results?: Array<{ isAbsent?: boolean; marksObtained?: number | null }>;
 }
 
+interface CoScholasticData {
+    workEducation?: string;
+    artEducation?: string;
+    healthPhysical?: string;
+    discipline?: string;
+    attitudeValues?: string;
+    teacherRemarks?: string | null;
+}
+
 interface ReportCardSchedule {
     id: string;
     name: string;
     type?: string;
     exams?: ExamScoreItem[];
+    coScholastic?: CoScholasticData | null;
 }
 
 export default function StudentReportCardPage() {
     const { user } = useAuth();
     const [downloadingId, setDownloadingId] = useState<string | null>(null);
+    const [downloadingAdmitId, setDownloadingAdmitId] = useState<string | null>(null);
     const { data } = useQuery<{ studentId?: string; schedules?: ReportCardSchedule[] }>({
         queryKey: ["portal", "student", "exam-results"],
         queryFn: async () => {
@@ -61,6 +72,33 @@ export default function StudentReportCardPage() {
             toast.error("Failed to download report card PDF");
         } finally {
             setDownloadingId(null);
+        }
+    };
+
+    const handleDownloadAdmitCard = async (scheduleId: string, scheduleName: string) => {
+        if (!effectiveStudentId) {
+            toast.error("Student profile ID not found");
+            return;
+        }
+        setDownloadingAdmitId(scheduleId);
+        try {
+            const res = await api.get(`/exams/schedules/${scheduleId}/admit-card/${effectiveStudentId}/pdf`, {
+                responseType: "blob",
+            });
+            const blob = new Blob([res.data], { type: "application/pdf" });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `AdmitCard_${scheduleName.replace(/\s+/g, "_")}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+            toast.success("Admit Card PDF downloaded");
+        } catch {
+            toast.error("Failed to download Admit Card PDF");
+        } finally {
+            setDownloadingAdmitId(null);
         }
     };
 
@@ -153,20 +191,36 @@ export default function StudentReportCardPage() {
                                             <p className="text-base font-extrabold text-emerald-700">{percentage}%</p>
                                         </div>
                                         {effectiveStudentId && (
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => handleDownloadPdf(sched.id, sched.name)}
-                                                disabled={downloadingId === sched.id}
-                                                className="h-9 gap-1.5 font-semibold print:hidden"
-                                            >
-                                                {downloadingId === sched.id ? (
-                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                                ) : (
-                                                    <Download className="h-3.5 w-3.5" />
-                                                )}
-                                                Download PDF
-                                            </Button>
+                                            <div className="flex flex-wrap items-center gap-2 print:hidden">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => handleDownloadAdmitCard(sched.id, sched.name)}
+                                                    disabled={downloadingAdmitId === sched.id}
+                                                    className="h-9 gap-1.5 font-semibold"
+                                                >
+                                                    {downloadingAdmitId === sched.id ? (
+                                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                    ) : (
+                                                        <IdCard className="h-3.5 w-3.5" />
+                                                    )}
+                                                    Admit Card
+                                                </Button>
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => handleDownloadPdf(sched.id, sched.name)}
+                                                    disabled={downloadingId === sched.id}
+                                                    className="h-9 gap-1.5 font-semibold"
+                                                >
+                                                    {downloadingId === sched.id ? (
+                                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                    ) : (
+                                                        <Download className="h-3.5 w-3.5" />
+                                                    )}
+                                                    Report Card PDF
+                                                </Button>
+                                            </div>
                                         )}
                                     </div>
                                 </div>
@@ -212,6 +266,35 @@ export default function StudentReportCardPage() {
                                         );
                                     })}
                                 </div>
+
+                                {sched.coScholastic && (
+                                    <div className="p-4 border-t border-border/60 bg-muted/20 space-y-2.5">
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                                            Co-Scholastic Areas (CCE Grading)
+                                        </p>
+                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                                            {[
+                                                ["Work Education", sched.coScholastic.workEducation],
+                                                ["Art Education", sched.coScholastic.artEducation],
+                                                ["Health & PE", sched.coScholastic.healthPhysical],
+                                                ["Discipline", sched.coScholastic.discipline],
+                                                ["Attitude & Values", sched.coScholastic.attitudeValues],
+                                            ].map(([label, grade]) => (
+                                                <div key={String(label)} className="rounded-xl border border-border/70 bg-card px-3 py-2 flex items-center justify-between">
+                                                    <span className="text-[11px] text-muted-foreground">{label}</span>
+                                                    <Badge variant="outline" className="font-bold text-primary border-primary/30">
+                                                        {grade || "A"}
+                                                    </Badge>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        {sched.coScholastic.teacherRemarks && (
+                                            <p className="text-xs text-muted-foreground italic pt-1">
+                                                Remarks: {sched.coScholastic.teacherRemarks}
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     );

@@ -4,11 +4,12 @@ import {
     LayoutDashboard, Users, GraduationCap, BookOpen,
     ShieldCheck, KeyRound, X, School, Building2, LayoutGrid,
     LogOut, User, ChevronsUpDown, Calendar, ClipboardList, CalendarCheck,
-    DollarSign, Settings, Receipt
+    DollarSign, Settings, Receipt, BarChart3
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePermissions, useAuth } from "@/store/hooks";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -40,6 +41,7 @@ const NAV_ITEMS: NavItem[] = [
     { label: "Staff Leaves", to: "/dashboard/leaves", icon: CalendarCheck, resource: "teacher_leaves", action: "read" },
     { label: "Student Leaves", to: "/dashboard/student-leaves", icon: CalendarCheck, resource: "student_leaves", action: "update" },
     { label: "Fees & Billing", to: "/dashboard/fees", icon: Receipt, resource: "fees", action: "read" },
+    { label: "Reports Hub", to: "/dashboard/reports", icon: BarChart3, resource: "fees", action: "read" },
     { label: "Payroll", to: "/dashboard/salary", icon: DollarSign, resource: "teachers", action: "manage" },
     { label: "Homework", to: "/dashboard/homework", icon: BookOpen, resource: "homework", action: "read" },
     { label: "Calendar", to: "/dashboard/calendar", icon: Calendar, resource: "events", action: "read" },
@@ -125,7 +127,8 @@ export default function Sidebar({ mobileOpen, onMobileClose, isCollapsed }: Side
                     {mobileOpen && (
                         <button
                             onClick={onMobileClose}
-                            className="lg:hidden text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted transition-colors"
+                            aria-label="Close navigation menu"
+                            className="lg:hidden h-11 w-11 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-xl hover:bg-muted transition-colors shrink-0"
                         >
                             <X className="h-5 w-5" />
                         </button>
@@ -133,7 +136,7 @@ export default function Sidebar({ mobileOpen, onMobileClose, isCollapsed }: Side
                 </div>
 
                 {/* Nav Links Items */}
-                <div className="flex-1 overflow-y-auto overflow-x-hidden py-4 custom-scrollbar">
+                <ScrollArea className="flex-1 min-h-0 py-4">
                     <nav className="px-2 space-y-1">
                         {visibleItems.map((item) => {
                             const Icon = item.icon;
@@ -188,7 +191,7 @@ export default function Sidebar({ mobileOpen, onMobileClose, isCollapsed }: Side
                             return LinkNode;
                         })}
                     </nav>
-                </div>
+                </ScrollArea>
 
                 {/* Bottom Profile Section */}
                 <div className="p-2 border-t border-border/60 shrink-0 bg-muted/20">

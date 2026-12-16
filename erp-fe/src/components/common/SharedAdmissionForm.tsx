@@ -28,6 +28,7 @@ import {
 
 import api from "@/lib/api";
 import type { Student, Classroom } from "@/types/erp";
+import { STUDENT_QUOTA_OPTIONS, STUDENT_QUOTA_VALUES } from "@/constants/quotas";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/api$/, "") ?? "http://localhost:5000";
@@ -71,7 +72,7 @@ const admissionSchema = z.object({
     governmentId: z.string().trim().max(50, "Max 50 characters").optional().or(z.literal("")),
     bloodGroup: z.string().max(5).optional().or(z.literal("")),
     transportationMode: z.enum(["SCHOOL_BUS", "PRIVATE_TRANSPORT", "WALKER"]).optional(),
-    feeQuota: z.enum(["REGULAR", "STAFF_CHILD", "SCHOLARSHIP_HALF", "SCHOLARSHIP_FULL"]).optional(),
+    feeQuota: z.enum(STUDENT_QUOTA_VALUES).optional(),
     medicalNotes: z.string().max(1000, "Max 1000 characters").optional().or(z.literal("")),
     bankAccountNumber: z.string().optional().or(z.literal("")),
     bankIfscCode: z.string().optional().or(z.literal("")),
@@ -736,10 +737,9 @@ function SharedAdmissionFormInner({
                                             <Select onValueChange={v => form.setValue("feeQuota", v as NonNullable<AdmissionFormValues["feeQuota"]>)} value={watchedFeeQuota ?? "REGULAR"}>
                                                 <SelectTrigger className={inputCls}><SelectValue /></SelectTrigger>
                                                 <SelectContent>
-                                                    <SelectItem value="REGULAR">Regular</SelectItem>
-                                                    <SelectItem value="STAFF_CHILD">Staff Child</SelectItem>
-                                                    <SelectItem value="SCHOLARSHIP_HALF">Scholarship (50%)</SelectItem>
-                                                    <SelectItem value="SCHOLARSHIP_FULL">Scholarship (Full)</SelectItem>
+                                                    {STUDENT_QUOTA_OPTIONS.map((opt) => (
+                                                        <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                                    ))}
                                                 </SelectContent>
                                             </Select>
                                         </FField>

@@ -7,6 +7,7 @@ import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 
 import { apiLimiter } from './middlewares/rateLimiter.js';
+import { csrfOriginGuard } from './middlewares/csrfOriginGuard.js';
 import errorHandler from './middlewares/errorHandler.js';
 import logger from './utils/logger.js';
 import xssSanitizer from './middlewares/xssSanitizer.js';
@@ -31,11 +32,13 @@ import eventRoutes from './routes/event.routes.js';
 import examRoutes from './routes/exam.routes.js';
 import admissionRoutes from './routes/admission.routes.js';
 import schoolConfigRoutes from './routes/schoolConfig.routes.js';
+import notificationRoutes from './routes/notification.routes.js';
 import classroomConfigRoutes from './routes/classroomConfig.routes.js';
 import academicYearRoutes from './routes/academicYear.routes.js';
 import leaveRoutes from './routes/leave.routes.js';
 import portalRoutes from './routes/portal.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
+import sessionExportRoutes from './routes/sessionExport.routes.js';
 
 const app = express();
 
@@ -78,6 +81,7 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 app.use(cookieParser());
+app.use('/api', csrfOriginGuard(allowedOrigins));
 app.use(compression());
 app.use((req, res, next) => {
     // Do not mutate webhook body before signature verification
@@ -154,11 +158,14 @@ app.use('/api/exams', preventHistoricalSessionWrite, examRoutes);
 app.use('/api/admissions', admissionRoutes);
 app.use('/api/school-config/classroom', classroomConfigRoutes);
 app.use('/api/school-config', schoolConfigRoutes);
+app.use('/api/notifications', preventHistoricalSessionWrite, notificationRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 import studentLeaveRoutes from './routes/studentLeave.routes.js';
 import documentTemplateRoutes from './routes/documentTemplate.routes.js';
 import idCardRoutes from './routes/idCard.routes.js';
 import feeRoutes from './routes/fee.routes.js';
+import bulkImportRoutes from './routes/bulkImport.routes.js';
+import reportsRoutes from './routes/reports.routes.js';
 
 app.use('/api/academic-years', academicYearRoutes);
 app.use('/api/teacher-leaves', preventHistoricalSessionWrite, leaveRoutes);
@@ -167,6 +174,9 @@ app.use('/api/portal', portalRoutes);
 app.use('/api/document-templates', documentTemplateRoutes);
 app.use('/api/id-cards', idCardRoutes);
 app.use('/api/fees', preventHistoricalSessionWrite, feeRoutes);
+app.use('/api/bulk-import', bulkImportRoutes);
+app.use('/api/reports', reportsRoutes);
+app.use('/api/session-export', sessionExportRoutes);
 
 // ─── 404 handler ──────────────────────────────────────────────────────────────
 app.use((req, res) => {

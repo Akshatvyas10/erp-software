@@ -1,23 +1,25 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
     CalendarDays,
     CheckCircle2,
     Clock,
     AlertCircle,
-    Sparkles,
     Loader2,
     CalendarCheck,
     ChevronRight,
     Edit3,
     Plus,
     Trash2,
+    Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAppDispatch, useAppSelector, usePermissions } from "@/store/hooks";
 import { setActiveAcademicYearId } from "@/store/slices/authSlice";
 import { CreateSessionModal } from "./CreateSessionModal";
+import { ActivateSessionConfirmDialog } from "./ActivateSessionConfirmDialog";
+import { ExportSessionDataDialog } from "./ExportSessionDataDialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -28,21 +30,32 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
     fetchAcademicYears,
-    activateAcademicYear,
     updateAcademicYear,
     deleteAcademicYear,
     type AcademicYear,
 } from "../api/academicYearApi";
+import queryKeys from "@/lib/queryKeys";
+import { DatePicker } from "@/components/common/DatePicker";
+import { useSessionMode } from "@/hooks/useSessionMode";
+import {
+    findOverlappingSession,
+    formatSessionMonthRange,
+    getFallbackSessionName,
+} from "@/utils/academicSession";
 
 export function AcademicYearManagerCard() {
     const queryClient = useQueryClient();
     const dispatch = useAppDispatch();
     const activeAcademicYearId = useAppSelector((s) => s.auth.activeAcademicYearId);
+    const { isReadOnly, canActivateSession } = useSessionMode();
     const { can, roles = [] } = usePermissions();
     const isAdminOrSuper = roles.some((r) => ["admin", "super_admin", "super admin"].includes(String(r).toLowerCase()));
-    const canCreateSession = isAdminOrSuper || can("academic_session", "create");
-    const canDeleteSession = isAdminOrSuper || can("academic_session", "delete");
+    const canCreateSession = !isReadOnly && (isAdminOrSuper || can("academic_session", "create"));
+    const canEditSession = !isReadOnly && (isAdminOrSuper || can("academic_session", "status_update"));
+    const canDeleteSession = !isReadOnly && (isAdminOrSuper || can("academic_session", "delete"));
+    const canActivate = canActivateSession;
     const [createOpen, setCreateOpen] = useState(false);
+    const [exportOpen, setExportOpen] = useState(false);
     const [editingYear, setEditingYear] = useState<AcademicYear | null>(null);
     const [confirmActivateId, setConfirmActivateId] = useState<string | null>(null);
     const [deletingYear, setDeletingYear] = useState<AcademicYear | null>(null);
@@ -50,37 +63,48 @@ export function AcademicYearManagerCard() {
     const [confirmFinancialDeletion, setConfirmFinancialDeletion] = useState(false);
     const [financialCounts, setFinancialCounts] = useState<Record<string, number> | null>(null);
     const [editName, setEditName] = useState("");
+    const [editStartDate, setEditStartDate] = useState("");
+    const [editEndDate, setEditEndDate] = useState("");
     const [editNotes, setEditNotes] = useState("");
+    const [editError, setEditError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (editingYear) {
+            setEditName(editingYear.name || "");
+            setEditStartDate(editingYear.startDate || "");
+            setEditEndDate(editingYear.endDate || "");
+            setEditNotes(editingYear.notes || "");
+            setEditError(null);
+        } else {
+            setEditName("");
+            setEditStartDate("");
+            setEditEndDate("");
+            setEditNotes("");
+            setEditError(null);
+        }
+    }, [editingYear]);
 
     const { data: years = [], isLoading, isError } = useQuery<AcademicYear[]>({
         queryKey: ["academicYears"],
         queryFn: fetchAcademicYears,
     });
 
-    const activateMutation = useMutation({
-        mutationFn: activateAcademicYear,
-        onSuccess: (updated) => {
-            queryClient.invalidateQueries({ queryKey: ["academicYears"] });
-            queryClient.invalidateQueries({ queryKey: ["classrooms"] });
-            queryClient.invalidateQueries({ queryKey: ["events"] });
-            toast.success(`Academic Year ${updated.name} is now ACTIVE and current.`);
-            setConfirmActivateId(null);
-        },
-        onError: (err: unknown) => {
-            toast.error(getApiErrorMessage(err, "Failed to activate academic year"));
-        },
-    });
-
     const updateMutation = useMutation({
-        mutationFn: ({ id, data }: { id: string; data: { name?: string; notes?: string } }) =>
+        mutationFn: ({ id, data }: { id: string; data: { name?: string; startDate?: string; endDate?: string; notes?: string } }) =>
             updateAcademicYear(id, data),
         onSuccess: (updated) => {
+            setEditError(null);
             queryClient.invalidateQueries({ queryKey: ["academicYears"] });
+            queryClient.invalidateQueries({ queryKey: ["academic-years"] });
+            queryClient.invalidateQueries({ queryKey: ["currentAcademicYear"] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.fees.all });
             toast.success(`Academic Year ${updated.name} updated successfully.`);
             setEditingYear(null);
         },
         onError: (err: unknown) => {
-            toast.error(getApiErrorMessage(err, "Failed to update academic year"));
+            const msg = getApiErrorMessage(err, "Failed to update academic year");
+            setEditError(msg);
+            toast.error(msg);
         },
     });
 
@@ -158,17 +182,45 @@ export function AcademicYearManagerCard() {
         );
     };
 
+    const editOverlappingSession = useMemo(
+        () =>
+            editingYear && editStartDate && editEndDate
+                ? findOverlappingSession(editStartDate, editEndDate, years, editingYear.id)
+                : null,
+        [editingYear, editStartDate, editEndDate, years]
+    );
+
     const handleOpenEdit = (year: AcademicYear) => {
         setEditingYear(year);
-        setEditName(year.name);
+        setEditName(year.name || "");
+        setEditStartDate(year.startDate || "");
+        setEditEndDate(year.endDate || "");
         setEditNotes(year.notes || "");
+        setEditError(null);
     };
 
     const handleSaveEdit = () => {
         if (!editingYear) return;
+        if (editStartDate && editEndDate && editStartDate >= editEndDate) {
+            const msg = "End date must be strictly after start date";
+            setEditError(msg);
+            toast.error(msg);
+            return;
+        }
+        if (editOverlappingSession) {
+            const msg = `Session dates overlap with existing session "${editOverlappingSession.name}" (${editOverlappingSession.startDate} to ${editOverlappingSession.endDate}).`;
+            setEditError(msg);
+            toast.error(msg);
+            return;
+        }
         updateMutation.mutate({
             id: editingYear.id,
-            data: { name: editName, notes: editNotes },
+            data: {
+                name: editName.trim(),
+                startDate: editStartDate || undefined,
+                endDate: editEndDate || undefined,
+                notes: editNotes,
+            },
         });
     };
 
@@ -196,12 +248,25 @@ export function AcademicYearManagerCard() {
                             </CardDescription>
                         </div>
                     </div>
-                    {canCreateSession && (
-                        <Button size="sm" onClick={() => setCreateOpen(true)} className="gap-1.5 rounded-xl text-xs shrink-0 self-start sm:self-auto">
-                            <Plus className="w-3.5 h-3.5" />
-                            Create Session
-                        </Button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                        {isAdminOrSuper && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setExportOpen(true)}
+                                className="gap-1.5 rounded-xl text-xs"
+                            >
+                                <Download className="w-3.5 h-3.5" />
+                                Export Session Data
+                            </Button>
+                        )}
+                        {canCreateSession && (
+                            <Button size="sm" onClick={() => setCreateOpen(true)} className="gap-1.5 rounded-xl text-xs">
+                                <Plus className="w-3.5 h-3.5" />
+                                Create Session
+                            </Button>
+                        )}
+                    </div>
                 </div>
             </CardHeader>
 
@@ -242,7 +307,10 @@ export function AcademicYearManagerCard() {
                                             <span className="text-base font-bold text-foreground tracking-tight">
                                                 {year.name}
                                             </span>
-                                            <p className="text-[11px] text-muted-foreground">
+                                            <p className="text-[11px] font-medium text-primary/90">
+                                                {formatSessionMonthRange(year)}
+                                            </p>
+                                            <p className="text-[10px] text-muted-foreground font-mono">
                                                 {year.startDate} → {year.endDate}
                                             </p>
                                         </div>
@@ -257,16 +325,18 @@ export function AcademicYearManagerCard() {
 
                                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40 mt-2">
                                         <div className="flex items-center gap-1">
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                onClick={() => handleOpenEdit(year)}
-                                                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                            >
-                                                <Edit3 className="w-3 h-3 mr-1" />
-                                                Edit
-                                            </Button>
+                                            {canEditSession && (
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={() => handleOpenEdit(year)}
+                                                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                                                >
+                                                    <Edit3 className="w-3 h-3 mr-1" />
+                                                    Edit
+                                                </Button>
+                                            )}
                                             {canDeleteSession && !isCurrent && (
                                                 <Button
                                                     type="button"
@@ -286,12 +356,11 @@ export function AcademicYearManagerCard() {
                                             )}
                                         </div>
 
-                                        {!isCurrent && (
+                                        {!isCurrent && canActivate && (
                                             <Button
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"
-                                                disabled={activateMutation.isPending}
                                                 onClick={() => setConfirmActivateId(year.id)}
                                                 className="h-7 px-2.5 text-xs font-semibold rounded-lg border-primary/30 text-primary hover:bg-primary/10"
                                             >
@@ -307,69 +376,93 @@ export function AcademicYearManagerCard() {
                 )}
             </CardContent>
 
-            {/* Confirm Activation Modal */}
-            <ResponsiveModal
+            {/* Confirm Activation Modal (ID + Password + Permission) */}
+            <ActivateSessionConfirmDialog
                 open={!!confirmActivateId}
                 onOpenChange={(open) => !open && setConfirmActivateId(null)}
-                title="Activate Academic Year"
-                description="Make this year the active source of truth for the entire school ERP"
-            >
-                <div className="space-y-4 py-2">
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2.5">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <div>
-                            <p className="font-semibold mb-0.5">Activation Confirmation</p>
-                            <p>
-                                Switching the active academic year will mark the previous active year as <strong>COMPLETED</strong>. All new classroom registrations, section assignments, and attendance logs will default to this year.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex justify-end gap-2 pt-3 border-t border-border/70">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setConfirmActivateId(null)}
-                            className="rounded-xl text-xs font-bold"
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            disabled={activateMutation.isPending}
-                            onClick={() => confirmActivateId && activateMutation.mutate(confirmActivateId)}
-                            className="rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/95"
-                        >
-                            {activateMutation.isPending ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                            ) : (
-                                <Sparkles className="w-3.5 h-3.5 mr-1.5" />
-                            )}
-                            Confirm & Activate
-                        </Button>
-                    </div>
-                </div>
-            </ResponsiveModal>
+                sessionId={confirmActivateId}
+                sessionName={years.find((y) => y.id === confirmActivateId)?.name}
+                canActivate={canActivate}
+            />
 
             {/* Edit Year Modal */}
             <ResponsiveModal
                 open={!!editingYear}
                 onOpenChange={(open) => !open && setEditingYear(null)}
-                title="Edit Academic Year Details"
+                title={`Edit Session ${editingYear?.name ?? ""}`}
                 description="Update display label or administration notes"
             >
-                <div className="space-y-4 py-2">
+                <div key={editingYear?.id ?? "edit-year"} className="space-y-4 py-2">
+                    {editingYear && (
+                        <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-muted/40 border border-border/60 text-xs">
+                            <span className="text-muted-foreground font-medium">
+                                {formatSessionMonthRange(editingYear) || editingYear.name}
+                            </span>
+                            {getStatusBadge(editingYear.status, editingYear.isCurrent || editingYear.status === "ACTIVE")}
+                        </div>
+                    )}
+
                     <div className="space-y-1.5">
                         <label className="text-xs font-bold text-foreground">Display Label / Name</label>
                         <Input
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
                             className="h-9 text-xs rounded-xl"
-                            placeholder="e.g. 2026-27"
+                            placeholder={`e.g. ${getFallbackSessionName()}`}
                         />
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-foreground">Start Date</label>
+                            <DatePicker
+                                value={editStartDate}
+                                onChange={(val) => {
+                                    setEditError(null);
+                                    setEditStartDate(val);
+                                }}
+                                placeholder="Pick start date"
+                            />
+                        </div>
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-foreground">End Date</label>
+                            <DatePicker
+                                value={editEndDate}
+                                onChange={(val) => {
+                                    setEditError(null);
+                                    setEditEndDate(val);
+                                }}
+                                placeholder="Pick end date"
+                            />
+                        </div>
+                    </div>
+
+                    {editStartDate && editEndDate && (
+                        <p className="text-[11px] text-muted-foreground bg-muted/40 border border-border/60 rounded-lg px-2.5 py-1.5">
+                            Session Months:{" "}
+                            <strong className="text-foreground">
+                                {formatSessionMonthRange({ startDate: editStartDate, endDate: editEndDate })}
+                            </strong>
+                        </p>
+                    )}
+
+                    {editOverlappingSession && (
+                        <div className="flex items-start gap-2 p-2.5 rounded-xl bg-destructive/10 border border-destructive/25 text-xs text-destructive">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>
+                                Dates overlap with existing session{" "}
+                                <strong>{editOverlappingSession.name}</strong> ({editOverlappingSession.startDate}{" "}
+                                to {editOverlappingSession.endDate}).
+                            </span>
+                        </div>
+                    )}
+
+                    {editError && !editOverlappingSession && (
+                        <div className="flex items-start gap-2 p-2.5 rounded-xl bg-destructive/10 border border-destructive/25 text-xs text-destructive">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>{editError}</span>
+                        </div>
+                    )}
 
                     <div className="space-y-1.5">
                         <label className="text-xs font-bold text-foreground">Admin Notes</label>
@@ -394,7 +487,7 @@ export function AcademicYearManagerCard() {
                         <Button
                             type="button"
                             size="sm"
-                            disabled={updateMutation.isPending || !editName.trim()}
+                            disabled={updateMutation.isPending || !editName.trim() || Boolean(editOverlappingSession)}
                             onClick={handleSaveEdit}
                             className="rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/95"
                         >
@@ -512,6 +605,12 @@ export function AcademicYearManagerCard() {
                     </div>
                 </div>
             </ResponsiveModal>
+
+            <ExportSessionDataDialog
+                open={exportOpen}
+                onOpenChange={setExportOpen}
+                initialAcademicYearId={activeAcademicYearId}
+            />
         </Card>
     );
 }

@@ -23,7 +23,7 @@ export function GlobalBreadcrumb() {
     // Let's build the breadcrumb dynamically
     const breadcrumbs = [];
     let currentUrl = `/${paths[0]}`; // e.g. /dashboard
-    
+
     // We start from index 1 because index 0 is 'dashboard'
     let parentHref = "";
     let parentLabel = "";
@@ -60,8 +60,8 @@ export function GlobalBreadcrumb() {
     const showBack = hasId && parentHref !== "";
 
     return (
-        <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 mb-4 pointer-events-none">
-            <nav className="pointer-events-auto flex items-center gap-1.5 text-sm font-medium text-muted-foreground bg-card/40 backdrop-blur-md px-3 py-1.5 rounded-xl border border-border/50 w-fit shadow-sm overflow-hidden">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 mb-3 sm:mb-4 pointer-events-none">
+            <nav className="pointer-events-auto flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground bg-card/40 backdrop-blur-md px-3 py-1.5 rounded-xl border border-border/50 w-fit max-w-full shadow-sm overflow-x-auto scrollbar-none">
                 <Link to="/dashboard" className="hover:text-primary transition-colors flex items-center p-0.5 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
                     <Home className="h-4 w-4" />
                 </Link>
@@ -75,8 +75,8 @@ export function GlobalBreadcrumb() {
                                     {crumb.label}
                                 </span>
                             ) : (
-                                <Link 
-                                    to={crumb.url} 
+                                <Link
+                                    to={crumb.url}
                                     className="hover:text-primary transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none rounded-md px-1 truncate max-w-[120px]"
                                 >
                                     {crumb.label}
@@ -88,9 +88,9 @@ export function GlobalBreadcrumb() {
             </nav>
 
             {showBack && (
-                <Button 
-                    variant="outline" 
-                    size="sm" 
+                <Button
+                    variant="outline"
+                    size="sm"
                     className="pointer-events-auto h-8 gap-2 rounded-full px-4 border-border/80 bg-background/50 backdrop-blur hover:bg-accent hover:text-accent-foreground text-xs font-bold shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98] w-fit"
                     onClick={() => navigate(parentHref)}
                 >

@@ -19,44 +19,121 @@ const {
     AcademicYear,
     AcademicClass,
     ClassroomRemark,
+    ParentStudent,
+    StudentInvoice,
+    CoScholasticAssessment,
 } = db;
 import { Op } from 'sequelize';
 import { success, error } from '../utils/apiResponse.js';
+import { getAccessibleStudentIdsForUser } from '../utils/studentOwnership.js';
 import * as idCardService from '../services/idCard.service.js';
 import * as correctionService from '../services/studentProfileCorrection.service.js';
 import { generateStudentIdCardPdfStream } from '../utils/idCardPdf.js';
 import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
 
 /**
- * Helper to resolve the student record for the authenticated user (student or parent).
+ * Helper to resolve the active student record for the authenticated user (student or multi-child parent).
+ * Supports `x-child-student-id` header or `?studentId=` query param with strict ownership verification.
  */
 const resolveStudentForUser = async (req) => {
-    // 1. Direct student user
-    if (req.user.studentId) {
-        return await Student.findByPk(req.user.studentId, {
-            include: [{ model: User, as: 'account', attributes: ['id', 'userId', 'firstName', 'lastName', 'email', 'phone'] }]
-        });
+    const requestedChildId = req.headers['x-child-student-id'] || req.query.studentId || null;
+    const accessibleIds = await getAccessibleStudentIdsForUser(req.user, req.userRoles);
+
+    const studentInclude = [
+        { model: User, as: 'account', attributes: ['id', 'userId', 'firstName', 'lastName', 'email', 'phone'] },
+    ];
+
+    if (requestedChildId) {
+        if (accessibleIds !== null && !accessibleIds.includes(requestedChildId)) {
+            return null;
+        }
+        return await Student.findByPk(requestedChildId, { include: studentInclude });
     }
 
-    // 2. Direct lookup by userId
-    const student = await Student.findOne({
-        where: { userId: req.user.id },
-        include: [{ model: User, as: 'account', attributes: ['id', 'userId', 'firstName', 'lastName', 'email', 'phone'] }]
-    });
-    if (student) return student;
+    if (accessibleIds === null) {
+        if (req.user.studentId) {
+            return await Student.findByPk(req.user.studentId, { include: studentInclude });
+        }
+        return await Student.findOne({ include: studentInclude });
+    }
 
-    // 3. Parent / Guardian lookup (matches guardianEmail or phone)
-    const guardianStudent = await Student.findOne({
-        where: {
-            [Op.or]: [
-                { guardianEmail: req.user.email },
-                { guardianPhone: req.user.phone || '___NO_PHONE___' },
-            ]
-        },
-        include: [{ model: User, as: 'account', attributes: ['id', 'userId', 'firstName', 'lastName', 'email', 'phone'] }]
-    });
+    if (accessibleIds.length === 0) return null;
+    return await Student.findByPk(accessibleIds[0], { include: studentInclude });
+};
 
-    return guardianStudent;
+/**
+ * GET /api/portal/parent/children
+ * Lists all children accessible to the authenticated parent/guardian/student with quick summary metrics.
+ */
+export const getParentChildren = async (req, res, next) => {
+    try {
+        const accessibleIds = await getAccessibleStudentIdsForUser(req.user, req.userRoles);
+        const whereClause = accessibleIds === null ? {} : { id: { [Op.in]: accessibleIds.length ? accessibleIds : ['00000000-0000-0000-0000-000000000000'] } };
+
+        const students = await Student.findAll({
+            where: whereClause,
+            include: [
+                { model: User, as: 'account', attributes: ['id', 'userId', 'firstName', 'lastName', 'email', 'phone'] },
+                {
+                    model: ClassroomStudent,
+                    as: 'classroomEnrollments',
+                    required: false,
+                    include: [{
+                        model: Classroom,
+                        as: 'classroom',
+                        attributes: ['id', 'name', 'section', 'academicYear', 'academicYearId'],
+                    }],
+                },
+            ],
+            limit: accessibleIds === null ? 25 : undefined,
+        });
+
+        const children = await Promise.all(
+            students.map(async (stu) => {
+                const enrollment = stu.classroomEnrollments?.[0];
+                const classroom = enrollment?.classroom || null;
+
+                const [attTotal, attPresent, invoices] = await Promise.all([
+                    StudentAttendance.count({ where: { studentId: stu.id } }),
+                    StudentAttendance.count({ where: { studentId: stu.id, status: { [Op.in]: ['present', 'late'] } } }),
+                    StudentInvoice.findAll({
+                        where: {
+                            studentId: stu.id,
+                            ...(req.academicYearId ? { academicYearId: req.academicYearId } : {}),
+                            status: { [Op.ne]: 'CANCELLED' },
+                        },
+                        attributes: ['totalAmount', 'paidAmount'],
+                        raw: true,
+                    }),
+                ]);
+
+                const pendingFees = invoices.reduce(
+                    (sum, inv) => sum + Math.max(0, Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0)),
+                    0
+                );
+
+                return {
+                    id: stu.id,
+                    studentId: stu.studentId,
+                    admissionNumber: stu.admissionNumber,
+                    firstName: stu.account?.firstName || '',
+                    lastName: stu.account?.lastName || '',
+                    email: stu.account?.email || '',
+                    profilePhotoUrl: stu.profilePhotoUrl || null,
+                    classroom: classroom
+                        ? { id: classroom.id, name: classroom.name, section: classroom.section }
+                        : null,
+                    rollNumber: enrollment?.rollNumber || null,
+                    attendancePct: attTotal > 0 ? Math.round((attPresent / attTotal) * 100) : 100,
+                    pendingFees: parseFloat(pendingFees.toFixed(2)),
+                };
+            })
+        );
+
+        return success(res, { children });
+    } catch (err) {
+        next(err);
+    }
 };
 
 /**
@@ -413,12 +490,25 @@ export const getMyExamResults = async (req, res, next) => {
                             required: false,
                         }
                     ]
+                },
+                {
+                    model: CoScholasticAssessment,
+                    as: 'coScholasticAssessments',
+                    where: { studentId: student.id },
+                    required: false,
                 }
             ],
             order: [['created_at', 'DESC']]
         });
 
-        return success(res, { schedules });
+        const formatted = schedules.map((s) => {
+            const plain = s.toJSON();
+            plain.coScholastic = plain.coScholasticAssessments?.[0] || null;
+            delete plain.coScholasticAssessments;
+            return plain;
+        });
+
+        return success(res, { studentId: student.id, schedules: formatted });
     } catch (err) { next(err); }
 };
 

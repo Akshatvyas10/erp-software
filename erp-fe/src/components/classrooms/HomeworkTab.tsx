@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAuth, usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import type { ClassroomSubject } from "@/types/erp";
 
 interface Homework {
@@ -61,6 +62,7 @@ export default function HomeworkTab({ classroomId, classTeacherId, subjects }: {
     const qc = useQueryClient();
     const { user } = useAuth();
     const { can, hasRole } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     
     const [createOpen, setCreateOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
@@ -77,9 +79,10 @@ export default function HomeworkTab({ classroomId, classTeacherId, subjects }: {
     const [editId, setEditId] = useState<string | null>(null);
 
     const isClassTeacher = user?.teacherId === classTeacherId;
-    const canManageHomework = can("homework", "manage") || isClassTeacher || (subjects || []).some(s => s.teacherId === user?.teacherId);
+    const canManageHomework = !isReadOnly && (can("homework", "manage") || isClassTeacher || (subjects || []).some(s => s.teacherId === user?.teacherId));
 
     const canEditSubjectHomework = (subjectId: string) => {
+        if (isReadOnly) return false;
         if (hasRole("super_admin", "admin")) return true;
         if (isClassTeacher) return true;
         const sub = subjects?.find(s => s.subjectId === subjectId);

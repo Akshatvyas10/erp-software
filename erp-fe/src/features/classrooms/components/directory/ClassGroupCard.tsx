@@ -114,13 +114,13 @@ export function ClassGroupCard({
                 </div>
 
                 {/* Class Actions */}
-                <div className="flex items-center gap-1.5 sm:gap-2 self-end sm:self-center">
+                <div className="flex items-center gap-2 self-start sm:self-center w-full sm:w-auto justify-end">
                     {canCreate && (
                         <Button
                             variant="outline"
                             size="sm"
                             onClick={() => onAddSection(academicClass)}
-                            className="h-7 sm:h-8 text-[11px] sm:text-xs font-bold gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl border-border/80 hover:bg-primary/10 hover:text-primary transition-colors shadow-2xs"
+                            className="h-9 sm:h-8 text-xs font-bold gap-1.5 rounded-xl border-border/80 hover:bg-primary/10 hover:text-primary transition-colors shadow-2xs"
                         >
                             <Plus className="w-3.5 h-3.5" /> Add Section
                         </Button>
@@ -129,7 +129,7 @@ export function ClassGroupCard({
                     {(canEdit || canDelete) && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg sm:rounded-xl text-muted-foreground hover:text-foreground">
+                                <Button variant="ghost" size="icon" className="h-9 w-9 sm:h-8 sm:w-8 rounded-xl text-muted-foreground hover:text-foreground">
                                     <MoreVertical className="w-4 h-4" />
                                 </Button>
                             </DropdownMenuTrigger>
@@ -167,7 +167,7 @@ export function ClassGroupCard({
                                 variant="outline"
                                 size="sm"
                                 onClick={() => onAddSection(academicClass)}
-                                className="mt-2.5 sm:mt-3 h-7 sm:h-8 text-[11px] sm:text-xs font-bold gap-1 rounded-lg sm:rounded-xl"
+                                className="mt-3 h-9 sm:h-8 text-xs font-bold gap-1.5 rounded-xl"
                             >
                                 <Plus className="w-3.5 h-3.5" /> Create Section A
                             </Button>

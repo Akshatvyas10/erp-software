@@ -142,6 +142,12 @@ router.post(
     feeController.generateBulkClassInvoices
 );
 
+router.patch(
+    '/invoices/:id/cancel',
+    requirePermission('fees', 'adjust'),
+    feeController.cancelInvoice
+);
+
 // ─── Fee Payments & Receipts ──────────────────────────────────────────────────
 router.post(
     '/payments/collect',

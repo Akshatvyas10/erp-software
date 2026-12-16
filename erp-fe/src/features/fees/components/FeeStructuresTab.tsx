@@ -28,6 +28,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { usePermissions } from '@/store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -85,15 +86,9 @@ const SUPPORTED_FREQUENCIES = [
 
 type FrequencyKey = typeof SUPPORTED_FREQUENCIES[number]['id'];
 
-const QUOTA_OPTIONS = [
-  { value: 'GENERAL', label: 'General / Regular' },
-  { value: 'STAFF_CHILD', label: 'Staff Child' },
-  { value: 'SCHOLARSHIP_HALF', label: 'Scholarship (Half 50%)' },
-  { value: 'SCHOLARSHIP_FULL', label: 'Scholarship (Full 100%)' },
-  { value: 'SIBLING_DISCOUNT', label: 'Sibling Discount' },
-  { value: 'RTE', label: 'RTE Quota' },
-  { value: 'OTHER', label: 'Other Special' },
-];
+import { DISCOUNT_QUOTA_OPTIONS } from '@/constants/quotas';
+
+const QUOTA_OPTIONS = DISCOUNT_QUOTA_OPTIONS;
 
 interface MatrixRowState {
   feeHeadId: string;
@@ -111,9 +106,10 @@ export const FeeStructuresTab: React.FC<FeeStructuresTabProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
+  const { isReadOnly } = useSessionMode();
 
-  const canManageFees = can('fees', 'manage');
-  const canDeleteFees = can('fees', 'delete');
+  const canManageFees = !isReadOnly && can('fees', 'manage');
+  const canDeleteFees = !isReadOnly && can('fees', 'delete');
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingStructureId, setEditingStructureId] = useState<string | null>(null);

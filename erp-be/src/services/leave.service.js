@@ -1,6 +1,7 @@
 'use strict';
 
 import db from '../models/index.js';
+import { notifyLeaveStatusUpdate } from './notification.service.js';
 const {
     sequelize,
     LeaveType,
@@ -23,6 +24,7 @@ import logger from '../utils/logger.js';
 import { calculateEffectiveLeaveDays, getActiveRuleForYear } from './leavePolicy.service.js';
 import { sendSystemNotificationEmail } from './email.service.js';
 import { getIo } from '../config/socket.js';
+import { getElapsedSessionMonths, getSessionMonthCount } from '../utils/academicSession.js';
 
 /**
  * Ensures an active academic year exists or returns the specified one.
@@ -73,10 +75,9 @@ export const calculateDynamicLeaveQuota = async (teacherId, leaveTypeId, targetD
     const targetDate = targetDateStr ? new Date(targetDateStr) : new Date();
     const targetYearMonth = targetDate.toISOString().slice(0, 7); // e.g. '2026-10'
 
-    // Compute month index within academic year (1..12)
-    const academicStart = year.startDate ? new Date(year.startDate) : new Date(targetDate.getFullYear(), 3, 1); // April default
-    const monthDiff = (targetDate.getFullYear() - academicStart.getFullYear()) * 12 + (targetDate.getMonth() - academicStart.getMonth());
-    const elapsedMonths = Math.max(1, Math.min(12, monthDiff + 1));
+    // Compute month index dynamically within the actual academic year startDate -> endDate span
+    const totalSessionMonths = getSessionMonthCount(year, 12);
+    const elapsedMonths = getElapsedSessionMonths(year, targetDate);
 
     // Base yearly balance record
     const [balance] = await TeacherLeaveBalance.findOrCreate({
@@ -106,9 +107,9 @@ export const calculateDynamicLeaveQuota = async (teacherId, leaveTypeId, targetD
 
     // Allowed Advance calculation (if enabled and remaining future months exist)
     let advanceAvailable = 0.0;
-    if (config.allowAdvanceFromFutureMonths && elapsedMonths < 12) {
+    if (config.allowAdvanceFromFutureMonths && elapsedMonths < totalSessionMonths) {
         const maxAdvanceAllowed = Number(config.advanceLimit || 1.0);
-        const remainingMonthsInYear = 12 - elapsedMonths;
+        const remainingMonthsInYear = totalSessionMonths - elapsedMonths;
         advanceAvailable = Math.min(maxAdvanceAllowed, remainingMonthsInYear * currentMonthCredit);
     }
 
@@ -573,35 +574,19 @@ export const decideLeaveRequest = async ({ requestId, decision, decidedByUserId,
                 logger.warn(`[LeaveNotify] Socket emit skipped: ${sockErr.message}`);
             }
 
-            // Email Notification
-            if (applicantEmail) {
-                const actionUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/dashboard/leaves`;
-                const isApproved = decision === 'APPROVED';
-                const statusColor = isApproved ? '#059669' : '#DC2626';
-
-                const remarkHtml = reqData.decisionRemark
-                    ? `<br/>• <strong>Approver Remark:</strong> ${reqData.decisionRemark}`
-                    : '';
-
-                await sendSystemNotificationEmail(
-                    applicantEmail,
-                    `Leave Request ${decision} - ${leaveTypeName}`,
-                    `Your leave request from ${reqData.fromDate} to ${reqData.toDate} has been ${decision}.`,
-                    `
-                    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-                        <h2 style="color: ${statusColor};">Leave Request ${decision}</h2>
-                        <p>Dear ${applicantName},</p>
-                        <p>Your leave request has been reviewed with the following details:</p>
-                        <div style="background: #f4f4f5; padding: 15px; border-radius: 8px; margin: 15px 0;">
-                            • <strong>Category:</strong> ${leaveTypeName}<br/>
-                            • <strong>Duration:</strong> ${reqData.fromDate} &rarr; ${reqData.toDate} (${reqData.totalDays} day(s))<br/>
-                            • <strong>Decision:</strong> <span style="font-weight: bold; color: ${statusColor};">${decision}</span><br/>
-                            • <strong>Decided By:</strong> ${reqData.actionByName || 'Administrator'}${remarkHtml}
-                        </div>
-                        <p><a href="${actionUrl}" style="display:inline-block; padding: 10px 20px; background: #4F46E5; color: #fff; text-decoration: none; border-radius: 6px;">View Leave Portal</a></p>
-                    </div>
-                    `
-                );
+            // Email + SMS Notification via centralized notification service
+            if (applicantEmail || applicantUser?.phone) {
+                await notifyLeaveStatusUpdate({
+                    recipientEmail: applicantEmail || null,
+                    recipientPhone: applicantUser?.phone || null,
+                    recipientName: applicantName,
+                    leaveType: leaveTypeName,
+                    fromDate: reqData.fromDate,
+                    toDate: reqData.toDate,
+                    status: decision,
+                    decisionRemark: reqData.decisionRemark || '',
+                    isStudent: false,
+                });
             }
         } catch (err) {
             logger.error('[LeaveNotify] Post-decision notification error:', err);

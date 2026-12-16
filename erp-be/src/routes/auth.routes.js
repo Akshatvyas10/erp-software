@@ -18,6 +18,28 @@ const loginSchema = {
 
 // Public routes
 router.post('/login', authLimiter, validateZod(loginSchema), login);
+router.post(
+    '/request-otp',
+    authLimiter,
+    validateZod({
+        body: z.object({
+            userId: z.string().trim().min(1, 'User ID, email, or mobile number is required'),
+        }),
+    }),
+    authController.requestLoginOtp
+);
+router.post(
+    '/verify-otp',
+    authLimiter,
+    validateZod({
+        body: z.object({
+            userId: z.string().trim().min(1),
+            otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits'),
+            remember: z.boolean().optional(),
+        }),
+    }),
+    authController.verifyLoginOtp
+);
 router.post('/refresh', refresh);
 router.post(
     '/forgot-password',

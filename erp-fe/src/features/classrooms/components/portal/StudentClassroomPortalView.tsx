@@ -33,6 +33,7 @@ import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
+import { getFallbackSessionName } from "@/utils/academicSession";
 import { ClassroomTimetableTab } from "@/features/classrooms/components/tabs/ClassroomTimetableTab";
 import {
     OverviewSummaryCards,
@@ -387,7 +388,7 @@ export function StudentClassroomPortalView({ classroomId }: StudentClassroomPort
                             <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-muted-foreground pt-0.5 font-medium">
                                 <span className="inline-flex items-center gap-1.5 bg-muted/60 dark:bg-muted/40 px-2 sm:px-2.5 py-1 rounded-lg sm:rounded-xl border border-border/70 shadow-2xs truncate">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                    <span className="truncate">Session: <strong className="text-foreground font-bold">{classroom.academicYear || "2026-27"}</strong></span>
+                                    <span className="truncate">Session: <strong className="text-foreground font-bold">{classroom.academicYear || getFallbackSessionName()}</strong></span>
                                 </span>
 
                                 <span className="inline-flex items-center gap-1.5 bg-muted/60 dark:bg-muted/40 px-2 sm:px-2.5 py-1 rounded-lg sm:rounded-xl border border-border/70 shadow-2xs truncate">

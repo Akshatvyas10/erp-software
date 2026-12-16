@@ -1,6 +1,6 @@
 'use strict';
 
-import { Op } from 'sequelize';
+import { Op, Sequelize } from 'sequelize';
 import db from '../models/index.js';
 const { Teacher, User, Role, Department } = db;
 import { success, error } from '../utils/apiResponse.js';
@@ -37,18 +37,30 @@ const teacherWithAccount = {
 const listTeachers = async (req, res, next) => {
     try {
         const { page, limit, offset } = parsePagination(req.query);
-        const search = req.query.search || '';
-        const dept = req.query.department || '';
+        const search = (req.query.search || '').trim();
+        const dept = (req.query.department || '').trim();
         const status = req.query.status || '';
         const employmentType = req.query.employmentType || '';
 
         const where = {};
         if (search) {
+            const like = `%${search}%`;
             where[Op.or] = [
-                { teacherId: { [Op.iLike]: `%${search}%` } },
-                { employeeNumber: { [Op.iLike]: `%${search}%` } },
-                { department: { [Op.iLike]: `%${search}%` } },
-                { designation: { [Op.iLike]: `%${search}%` } },
+                { teacherId: { [Op.iLike]: like } },
+                { employeeNumber: { [Op.iLike]: like } },
+                { department: { [Op.iLike]: like } },
+                Sequelize.where(
+                    Sequelize.cast(Sequelize.col('Teacher.designation'), 'TEXT'),
+                    { [Op.iLike]: like }
+                ),
+                { '$account.first_name$': { [Op.iLike]: like } },
+                { '$account.last_name$': { [Op.iLike]: like } },
+                { '$account.email$': { [Op.iLike]: like } },
+                { '$account.user_id$': { [Op.iLike]: like } },
+                Sequelize.where(
+                    Sequelize.fn('concat', Sequelize.col('account.first_name'), ' ', Sequelize.col('account.last_name')),
+                    { [Op.iLike]: like }
+                ),
             ];
         }
         if (dept) where.department = { [Op.iLike]: `%${dept}%` };
@@ -72,12 +84,14 @@ const listTeachers = async (req, res, next) => {
                 model: User,
                 as: 'account',
                 where: Object.keys(accountWhere).length > 0 ? accountWhere : undefined,
+                required: true,
                 attributes: ['id', 'userId', 'email', 'firstName', 'lastName', 'gender', 'dob', 'phone', 'isActive', 'lastLoginAt'],
                 include: [{ model: Role, as: 'Roles', through: { attributes: [] }, required: false }],
             }],
             limit, offset,
             order: [['createdAt', 'DESC']],
             distinct: true,
+            subQuery: false,
         });
 
         // Map department and designation names
@@ -391,6 +405,13 @@ const createTeacher = async (req, res, next) => {
                     designation: teacher.designation,
                 });
                 logger.info(`[TeacherController] Welcome email successfully sent to ${user.email}`);
+                const { notifyWelcomeCredentials } = await import('../services/notification.service.js');
+                await notifyWelcomeCredentials({
+                    email: null,
+                    phone: teacher.phone || user.phone || null,
+                    userName: `${user.firstName} ${user.lastName}`.trim() || 'Teacher',
+                    roleName: 'Teacher',
+                });
             } catch (mailErr) {
                 logger.warn(`[TeacherController] Welcome email failed for ${user.email}: ${mailErr.message}`);
             }

@@ -16,8 +16,10 @@ import { useGenerateForm } from '../api/admissionApi';
 import type { CustomFieldDefinition } from '../../../types/erp';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/lib/errorUtils';
+import { useSessionMode } from '@/hooks/useSessionMode';
 
 export function GenerateFormPage() {
+    const { isReadOnly } = useSessionMode();
     const [classroomId, setClassroomId] = useState('');
     const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
     const [generatedLink, setGeneratedLink] = useState('');
@@ -155,7 +157,7 @@ export function GenerateFormPage() {
                         />
                     </div>
 
-                    {!generatedLink && (
+                    {!generatedLink && !isReadOnly && (
                         <div className="pt-6 flex justify-end">
                             <Button 
                                 onClick={handleGenerate} 

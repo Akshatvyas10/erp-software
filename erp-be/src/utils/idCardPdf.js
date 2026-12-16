@@ -1,6 +1,7 @@
 'use strict';
 
 import PDFDocument from 'pdfkit';
+import { deriveFallbackAcademicYearName } from './academicSession.js';
 
 /**
  * Generates an official, premium Digital Student ID Card PDF that visually matches
@@ -33,7 +34,7 @@ export const generateStudentIdCardPdfStream = ({ card, schoolInfo = {}, template
     });
 
     const schoolName = (schoolInfo.schoolName || 'TMK PUBLIC SCHOOL').toLowerCase();
-    const academicYear = card.academicYear || '2026-27';
+    const academicYear = card.academicYear || deriveFallbackAcademicYearName();
     const primaryBlue = '#2563EB'; // Royal Blue matching template
     const textColor = '#0F172A';
 

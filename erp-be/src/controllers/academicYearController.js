@@ -34,17 +34,21 @@ export const syncFromCalendar = async (req, res, next) => {
 
         return success(res, year, 'Academic year synchronized with calendar session successfully', 200);
     } catch (err) {
-        return error(res, err.message, 400);
+        return error(res, err.message, err.statusCode || 400, err.details || null, err.code || null);
     }
 };
 
 export const activateYear = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const year = await academicYearService.activateAcademicYear(id, req.user?.id);
+        const year = await academicYearService.activateAcademicYear(id, {
+            userId: req.user?.id,
+            identifier: req.body?.identifier,
+            password: req.body?.password,
+        });
         return success(res, year, 'Academic year activated successfully');
     } catch (err) {
-        return error(res, err.message, 400);
+        return error(res, err.message, err.statusCode || 400, err.details || null, err.code || null);
     }
 };
 
@@ -53,7 +57,7 @@ export const createYear = async (req, res) => {
         const year = await academicYearService.createAcademicYear(req.body, req.user?.id);
         return success(res, year, 'Academic session created successfully', 201);
     } catch (err) {
-        return error(res, err.message, 400);
+        return error(res, err.message, err.statusCode || 400, err.details || null, err.code || null);
     }
 };
 
@@ -66,17 +70,21 @@ export const deleteYear = async (req, res) => {
         });
         return success(res, result, 'Academic session deleted successfully');
     } catch (err) {
-        return error(res, err.message, err.statusCode || 400, err.details || null);
+        return error(res, err.message, err.statusCode || 400, err.details || null, err.code || null);
     }
 };
 
 export const updateYear = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const { name, notes } = req.body;
-        const year = await academicYearService.updateAcademicYear(id, { name, notes }, req.user?.id);
+        const { name, startDate, endDate, notes } = req.body;
+        const year = await academicYearService.updateAcademicYear(
+            id,
+            { name, startDate, endDate, notes },
+            req.user?.id
+        );
         return success(res, year, 'Academic year updated successfully');
     } catch (err) {
-        return error(res, err.message, 400);
+        return error(res, err.message, err.statusCode || 400, err.details || null, err.code || null);
     }
 };

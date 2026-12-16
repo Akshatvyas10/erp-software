@@ -3,7 +3,7 @@ import { z } from 'zod';
 import db from '../models/index.js';
 import logger from '../utils/logger.js';
 import { success, error } from '../utils/apiResponse.js';
-import { sendHomeworkAssignedEmail } from '../services/email.service.js';
+import { notifyHomeworkAssigned } from '../services/notification.service.js';
 
 const { Homework, HomeworkSubmission, ClassroomStudent, ClassroomSubject, Student, Teacher, Subject, Classroom, User, ClassroomRemark, sequelize } = db;
 
@@ -258,8 +258,8 @@ export const createHomework = async (req, res) => {
                     include: [{
                         model: Student,
                         as: 'student',
-                        attributes: ['id', 'guardianEmail'],
-                        include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName', 'email'] }],
+                        attributes: ['id', 'guardianEmail', 'guardianPhone'],
+                        include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName', 'email', 'phone'] }],
                     }],
                 }),
                 Classroom.findByPk(targetClassId, { attributes: ['name', 'section'] }),
@@ -273,19 +273,20 @@ export const createHomework = async (req, res) => {
                     for (const enr of enrollments) {
                         const stu = enr.student;
                         if (!stu) continue;
-                        const recipientEmail = stu.guardianEmail || stu.account?.email;
-                        if (!recipientEmail) continue;
+                        const recipientEmail = stu.guardianEmail || stu.account?.email || null;
+                        const recipientPhone = stu.guardianPhone || stu.account?.phone || null;
+                        if (!recipientEmail && !recipientPhone) continue;
                         const stuName = stu.account
                             ? `${stu.account.firstName || ''} ${stu.account.lastName || ''}`.trim()
                             : 'Student';
-                        sendHomeworkAssignedEmail({
+                        notifyHomeworkAssigned({
                             recipientEmail,
+                            recipientPhone,
                             studentName: stuName || 'Student',
                             title: payload.title,
                             subjectName,
                             dueDate: payload.dueDate,
-                            classroomName: clsLabel,
-                        }).catch((e) => logger.warn(`Homework email queue failed for ${stu.id}: ${e.message}`));
+                        }).catch((e) => logger.warn(`Homework notification failed for ${stu.id}: ${e.message}`));
                     }
                 })
                 .catch((e) => logger.warn(`Failed loading homework recipients: ${e.message}`));

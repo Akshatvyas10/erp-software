@@ -18,6 +18,7 @@ import { bulkSetupClasses } from "../../api/classApi";
 import { fetchCurrentAcademicYear } from "@/features/school-config/api/academicYearApi";
 import type { BulkSetupClassItem } from "@/types/erp";
 import { cn } from "@/lib/utils";
+import { getFallbackSessionName } from "@/utils/academicSession";
 
 interface StandardGrade {
     name: string;
@@ -113,7 +114,7 @@ export function FirstTimeClassWizardModal({ open, onOpenChange, onSuccess }: Fir
         enabled: open,
     });
 
-    const academicYear = currentYearData?.name || "2026-27";
+    const academicYear = currentYearData?.name || getFallbackSessionName();
 
     // Fetch teachers for Incharge selection
     const { data: teachers = [] } = useQuery({

@@ -15,6 +15,7 @@ import {
     SheetDescription,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 export interface ResponsiveModalProps {
     open: boolean;
@@ -52,13 +53,13 @@ export function ResponsiveModal({
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent
                     className={cn(
-                        "p-0 flex flex-col overflow-hidden border border-border/80 shadow-2xl rounded-2xl bg-background max-h-[88vh]",
+                        "p-0 flex flex-col overflow-hidden border border-border/80 shadow-2xl rounded-2xl bg-background w-[calc(100%-1.5rem)] max-h-[90dvh] sm:max-h-[85vh]",
                         maxWidth,
                         className
                     )}
                 >
                     {(title || description) && (
-                        <DialogHeader className="px-6 py-4 bg-muted/40 border-b border-border shrink-0">
+                        <DialogHeader className="px-4 py-3.5 sm:px-6 sm:py-4 bg-muted/40 border-b border-border shrink-0">
                             {title && (
                                 <DialogTitle className="text-lg md:text-xl font-bold tracking-tight text-foreground">
                                     {title}
@@ -72,12 +73,12 @@ export function ResponsiveModal({
                         </DialogHeader>
                     )}
 
-                    <div className={cn("flex-1 overflow-y-auto p-6 custom-scrollbar", contentClassName)}>
+                    <ScrollArea className="flex-1 min-h-0" viewportClassName={cn("px-4 py-4 sm:px-6 sm:py-5", contentClassName)}>
                         {children}
-                    </div>
+                    </ScrollArea>
 
                     {footer && (
-                        <div className="p-4 px-6 bg-muted/40 border-t border-border flex justify-end gap-3 shrink-0">
+                        <div className="px-4 py-3 sm:px-6 sm:py-4 bg-background border-t border-border flex justify-end gap-2 shrink-0">
                             {footer}
                         </div>
                     )}
@@ -115,9 +116,9 @@ export function ResponsiveModal({
                     </SheetHeader>
                 )}
 
-                <div className={cn("flex-1 overflow-y-auto p-5 custom-scrollbar", contentClassName)}>
+                <ScrollArea className="flex-1 min-h-0" viewportClassName={cn("p-5", contentClassName)}>
                     {children}
-                </div>
+                </ScrollArea>
 
                 {footer && (
                     <div className="p-4 px-5 bg-muted/40 border-t border-border flex flex-col-reverse sm:flex-row justify-end gap-2 shrink-0 pb-safe">

@@ -17,6 +17,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAuth, usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import type { ClassroomEnrollment } from "@/types/erp";
 
 export interface ClassroomRemarkItem {
@@ -69,6 +70,7 @@ export function ClassroomRemarksTab({
     const qc = useQueryClient();
     const { user } = useAuth();
     const { hasRole } = usePermissions();
+    const { isReadOnly } = useSessionMode();
 
     const [search, setSearch] = useState("");
     const [selectedType, setSelectedType] = useState<string>("ALL");
@@ -389,9 +391,10 @@ export function ClassroomRemarksTab({
                             ? `${rem.student.firstName || ""} ${rem.student.lastName || ""}`
                             : "Student";
                         const canDelete =
-                            canManageRemarks ||
-                            hasRole("super_admin", "admin") ||
-                            (user && rem.createdById === user.id);
+                            !isReadOnly &&
+                            (canManageRemarks ||
+                                hasRole("super_admin", "admin") ||
+                                (user && rem.createdById === user.id));
 
                         return (
                             <div

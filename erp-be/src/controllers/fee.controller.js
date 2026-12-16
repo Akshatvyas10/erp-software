@@ -27,6 +27,15 @@ export const getFeeHeads = async (req, res, next) => {
 export const createFeeHead = async (req, res, next) => {
     try {
         const head = await feeService.createFeeHead(req.body);
+        await recordAuditLog({
+            actorUserId: req.user?.id,
+            action: 'FEE_HEAD_CREATED',
+            entityType: 'FeeHead',
+            entityId: head?.id || null,
+            academicYearId: resolveSessionId(req),
+            summary: { name: head?.name, code: head?.code, category: head?.category },
+            req,
+        });
         return success(res, head, 'Fee head created successfully', 201);
     } catch (err) {
         next(err);
@@ -36,6 +45,15 @@ export const createFeeHead = async (req, res, next) => {
 export const updateFeeHead = async (req, res, next) => {
     try {
         const head = await feeService.updateFeeHead(req.params.id, req.body);
+        await recordAuditLog({
+            actorUserId: req.user?.id,
+            action: 'FEE_HEAD_UPDATED',
+            entityType: 'FeeHead',
+            entityId: req.params.id,
+            academicYearId: resolveSessionId(req),
+            summary: { name: head?.name, isRefundable: head?.isRefundable, isOptional: head?.isOptional },
+            req,
+        });
         return success(res, head, 'Fee head updated successfully');
     } catch (err) {
         next(err);
@@ -45,6 +63,15 @@ export const updateFeeHead = async (req, res, next) => {
 export const deleteFeeHead = async (req, res, next) => {
     try {
         const result = await feeService.deleteFeeHead(req.params.id);
+        await recordAuditLog({
+            actorUserId: req.user?.id,
+            action: 'FEE_HEAD_DELETED',
+            entityType: 'FeeHead',
+            entityId: req.params.id,
+            academicYearId: resolveSessionId(req),
+            summary: { message: result?.message },
+            req,
+        });
         return success(res, result, result.message);
     } catch (err) {
         next(err);
@@ -169,6 +196,15 @@ export const getInvoiceById = async (req, res, next) => {
 export const generateSingleInvoice = async (req, res, next) => {
     try {
         const invoice = await feeService.generateSingleInvoice(req.body, req.user.id);
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_SINGLE_INVOICE_CREATED',
+            entityType: 'StudentInvoice',
+            entityId: invoice?.id || null,
+            academicYearId: req.body?.academicYearId || resolveSessionId(req),
+            summary: { invoiceNumber: invoice?.invoiceNumber, studentId: req.body?.studentId, totalAmount: invoice?.totalAmount },
+            req,
+        });
         return success(res, invoice, 'Invoice generated successfully', 201);
     } catch (err) {
         next(err);
@@ -187,7 +223,37 @@ export const previewBulkClassInvoices = async (req, res, next) => {
 export const generateBulkClassInvoices = async (req, res, next) => {
     try {
         const result = await feeService.generateBulkClassInvoices(req.body, req.user.id);
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_BULK_INVOICES_CREATED',
+            entityType: 'StudentInvoice',
+            entityId: req.body?.classroomId || null,
+            academicYearId: req.body?.academicYearId || resolveSessionId(req),
+            summary: { classroomId: req.body?.classroomId, createdCount: result?.createdCount ?? result?.generatedCount },
+            req,
+        });
         return success(res, result, result.message, 201);
+    } catch (err) {
+        next(err);
+    }
+};
+
+export const cancelInvoice = async (req, res, next) => {
+    try {
+        const invoice = await feeService.cancelInvoice({
+            invoiceId: req.params.id,
+            reason: req.body?.reason,
+        });
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_INVOICE_CANCELLED',
+            entityType: 'StudentInvoice',
+            entityId: req.params.id,
+            academicYearId: invoice?.academicYearId || resolveSessionId(req),
+            summary: { invoiceNumber: invoice?.invoiceNumber, reason: req.body?.reason },
+            req,
+        });
+        return success(res, invoice, 'Invoice cancelled successfully');
     } catch (err) {
         next(err);
     }
@@ -449,6 +515,15 @@ export const waiveLateFine = async (req, res, next) => {
             { invoiceId, waiveAmount, reason },
             req.user.id
         );
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_LATE_FINE_WAIVED',
+            entityType: 'StudentInvoice',
+            entityId: invoiceId,
+            academicYearId: resolveSessionId(req),
+            summary: { waiveAmount, reason },
+            req,
+        });
         return success(res, result, 'Late fine waived successfully');
     } catch (err) {
         next(err);
@@ -458,6 +533,15 @@ export const waiveLateFine = async (req, res, next) => {
 export const requestRefund = async (req, res, next) => {
     try {
         const refund = await feeService.requestRefund(req.body, req.user.id);
+        await recordAuditLog({
+            actorUserId: req.user.id,
+            action: 'FEE_REFUND_REQUESTED',
+            entityType: 'FeeRefund',
+            entityId: refund?.id || null,
+            academicYearId: resolveSessionId(req),
+            summary: { studentId: req.body?.studentId, amount: req.body?.amount, refundType: req.body?.refundType },
+            req,
+        });
         return success(res, refund, 'Fee refund voucher requested successfully');
     } catch (err) {
         next(err);

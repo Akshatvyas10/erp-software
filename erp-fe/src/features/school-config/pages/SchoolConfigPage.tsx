@@ -3,7 +3,7 @@ import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getSchoolConfig, updateSchoolConfig } from "../api/schoolConfigApi";
+import { getSchoolConfig, updateSchoolConfig, type SchoolBankAccount } from "../api/schoolConfigApi";
 import { toast } from "sonner";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import {
@@ -32,11 +32,30 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { Building2, Save, MapPin, Building, CreditCard, Mail, Palette, Loader2, School, Layout } from "lucide-react";
+import { Building2, Save, MapPin, Building, CreditCard, Mail, Palette, Loader2, School, Layout, Award, BellRing, Hash, CheckCircle2, Circle, ShieldCheck } from "lucide-react";
+import { AuditLogsTab } from "../components/AuditLogsTab";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import { SchoolBankAccountsCard } from "../components/SchoolBankAccountsCard";
 import { EmailServerTab } from "../components/EmailServerTab";
+import { NotificationChannelsCard } from "../components/NotificationChannelsCard";
+import { NotificationTrackerCard } from "@/features/notifications/components/NotificationTrackerCard";
+import { GradingExamRulesTab } from "../components/GradingExamRulesTab";
+import { FeeRemindersLateFineTab } from "../components/FeeRemindersLateFineTab";
+import { IdNumberingRulesTab } from "../components/IdNumberingRulesTab";
 import { ThemeConfigTab } from "../components/ThemeConfigTab";
 import { ClassroomConfigTab } from "../components/ClassroomConfigTab";
 import { DocumentTemplatesSection } from "../components/templates/DocumentTemplatesSection";
+
+const bankAccountSchema = z.object({
+    bankName: z.string().trim().min(1, "Bank name is required"),
+    accountHolderName: z.string().trim().min(1, "Account holder name is required"),
+    accountNumber: z.string().trim().min(4, "Account number is required"),
+    ifscCode: z.string().trim().min(4, "IFSC code is required"),
+    branchName: z.string().optional(),
+    upiId: z.string().optional(),
+    isPrimary: z.boolean().optional(),
+});
 
 const formSchema = z.object({
     schoolName: z.string().min(2, "School name is required"),
@@ -59,7 +78,28 @@ const formSchema = z.object({
     timezone: z.string(),
     authorizedSignatoryName: z.string().optional(),
     authorizedSignatoryDesignation: z.string().optional(),
+    bankAccounts: z.array(bankAccountSchema).optional(),
 });
+
+function extractBankAccounts(bankDetails?: Record<string, unknown> & { accounts?: SchoolBankAccount[] }): SchoolBankAccount[] {
+    if (bankDetails && Array.isArray(bankDetails.accounts)) {
+        return bankDetails.accounts;
+    }
+    if (bankDetails && typeof bankDetails.bankName === "string" && bankDetails.bankName.trim()) {
+        return [
+            {
+                bankName: String(bankDetails.bankName || ""),
+                accountHolderName: String(bankDetails.accountHolderName || ""),
+                accountNumber: String(bankDetails.accountNumber || ""),
+                ifscCode: String(bankDetails.ifscCode || ""),
+                branchName: String(bankDetails.branchName || ""),
+                upiId: String(bankDetails.upiId || ""),
+                isPrimary: true,
+            },
+        ];
+    }
+    return [];
+}
 
 type SchoolConfigFormValues = z.infer<typeof formSchema>;
 
@@ -99,6 +139,7 @@ export default function SchoolConfigPage() {
             timezone: "Asia/Kolkata",
             authorizedSignatoryName: "",
             authorizedSignatoryDesignation: "",
+            bankAccounts: [],
         },
     });
 
@@ -125,6 +166,7 @@ export default function SchoolConfigPage() {
                 timezone: config.timezone || "Asia/Kolkata",
                 authorizedSignatoryName: config.authorizedSignatoryName || "",
                 authorizedSignatoryDesignation: config.authorizedSignatoryDesignation || "",
+                bankAccounts: extractBankAccounts(config.bankDetails),
             });
         }
     }, [config, form]);
@@ -137,7 +179,10 @@ export default function SchoolConfigPage() {
             setWatermarkFile(null);
             setSignatureFile(null);
             setStampFile(null);
-            form.reset(data); // Resets the form's dirty state to the newly saved data
+            form.reset({
+                ...data,
+                bankAccounts: extractBankAccounts(data.bankDetails),
+            }); // Resets the form's dirty state to the newly saved data
             queryClient.invalidateQueries({ queryKey: ["schoolConfig"] });
         },
         onError: (error: unknown) => {
@@ -148,8 +193,12 @@ export default function SchoolConfigPage() {
     const onSubmit = (values: SchoolConfigFormValues) => {
         const formData = new FormData();
         
-        // Append all text values
+        // Append all text values (serialize bankAccounts into bankDetails JSON)
         Object.entries(values).forEach(([key, value]) => {
+            if (key === "bankAccounts") {
+                formData.append("bankDetails", JSON.stringify({ accounts: value || [] }));
+                return;
+            }
             if (value !== undefined && value !== null) {
                 formData.append(key, value.toString());
             }
@@ -186,6 +235,7 @@ export default function SchoolConfigPage() {
             taxId: "financial",
             currencySymbol: "financial",
             timezone: "financial",
+            bankAccounts: "financial",
         };
 
         for (const field of errorFields) {
@@ -209,6 +259,19 @@ export default function SchoolConfigPage() {
 
     const hasChanges = form.formState.isDirty || logoFile !== null || watermarkFile !== null || signatureFile !== null || stampFile !== null;
 
+    const setupChecklist = [
+        { label: "School Identity", done: Boolean(config?.schoolName), tab: "general" },
+        { label: "Contact & Address", done: Boolean(config?.email || config?.primaryPhone || config?.addressLine1), tab: "contact" },
+        { label: "Board & Affiliation", done: Boolean(config?.boardType || config?.affiliationNumber || config?.schoolCode), tab: "board" },
+        { label: "Bank Payout Account", done: Boolean((config?.bankDetails?.accounts?.length || 0) > 0), tab: "financial" },
+        { label: "Email / SMS Service", done: Boolean(config?.smtpSettings?.isConfigured || (config?.smsSettings?.provider && config?.smsSettings?.provider !== "LOG")), tab: "email" },
+        { label: "Grading & Exam Rules", done: Boolean(config?.gradeScale && (Array.isArray(config.gradeScale) ? config.gradeScale.length > 0 : Object.keys(config.gradeScale).length > 0)), tab: "grading" },
+        { label: "Fee Policy & Fine", done: Boolean(config?.feeReminderSettings), tab: "fee-policy" },
+        { label: "ID & Numbering Rules", done: Boolean(config?.numberingSettings), tab: "numbering" },
+    ];
+    const completedCount = setupChecklist.filter((c) => c.done).length;
+    const completionPct = Math.round((completedCount / setupChecklist.length) * 100);
+
     return (
         <div className="p-4 md:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
             <div className="flex items-center justify-between">
@@ -228,6 +291,45 @@ export default function SchoolConfigPage() {
                     Save Changes
                 </Button>
             </div>
+
+            {/* Setup Completion % Card */}
+            <Card className="border-border/70 bg-card shadow-xs">
+                <CardContent className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                School Setup Completion
+                            </span>
+                            <Badge variant={completionPct === 100 ? "default" : "outline"} className="text-xs font-bold">
+                                {completionPct}% ({completedCount}/{setupChecklist.length})
+                            </Badge>
+                        </div>
+                        <span className="text-[11px] text-muted-foreground">
+                            Click any item below to configure it directly
+                        </span>
+                    </div>
+                    <Progress value={completionPct} className="h-2" />
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                        {setupChecklist.map((item) => (
+                            <Button
+                                key={item.tab}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setActiveTab(item.tab)}
+                                className={`h-auto rounded-full px-2.5 py-1 text-[11px] font-medium gap-1 ${
+                                    item.done
+                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                                        : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                {item.done ? <CheckCircle2 className="h-3 w-3" /> : <Circle className="h-3 w-3" />}
+                                {item.label}
+                            </Button>
+                        ))}
+                    </div>
+                </CardContent>
+            </Card>
 
             <Form {...form}>
                     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -252,10 +354,22 @@ export default function SchoolConfigPage() {
                                     <CreditCard className="w-4 h-4 text-primary" /> <span>Financial</span>
                                 </TabsTrigger>
                                 <TabsTrigger value="email" className="shrink-0 gap-1.5 sm:gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold">
-                                    <Mail className="w-4 h-4 text-primary" /> <span>Email Server</span>
+                                    <Mail className="w-4 h-4 text-primary" /> <span>Message Service</span>
                                 </TabsTrigger>
                                 <TabsTrigger value="theme" className="shrink-0 gap-1.5 sm:gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold">
                                     <Palette className="w-4 h-4 text-primary" /> <span>Theme</span>
+                                </TabsTrigger>
+                                <TabsTrigger value="grading" className="shrink-0 gap-1.5 sm:gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold">
+                                    <Award className="w-4 h-4 text-primary" /> <span>Grading &amp; Exam Rules</span>
+                                </TabsTrigger>
+                                <TabsTrigger value="fee-policy" className="shrink-0 gap-1.5 sm:gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold">
+                                    <BellRing className="w-4 h-4 text-primary" /> <span>Fee Reminders &amp; Late Fine</span>
+                                </TabsTrigger>
+                                <TabsTrigger value="numbering" className="shrink-0 gap-1.5 sm:gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold">
+                                    <Hash className="w-4 h-4 text-primary" /> <span>ID &amp; Numbering Rules</span>
+                                </TabsTrigger>
+                                <TabsTrigger value="audit-logs" className="shrink-0 gap-1.5 sm:gap-2 px-3 py-1.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold">
+                                    <ShieldCheck className="w-4 h-4 text-primary" /> <span>Audit Logs</span>
                                 </TabsTrigger>
                             </TabsList>
                         </ScrollableTabsList>
@@ -443,6 +557,7 @@ export default function SchoolConfigPage() {
                                         </div>
                                     </CardContent>
                                 </Card>
+
                             </TabsContent>
 
                             {/* Contact & Address Tab */}
@@ -590,6 +705,7 @@ export default function SchoolConfigPage() {
                                         </div>
                                     </CardContent>
                                 </Card>
+
                             </TabsContent>
 
                             {/* Board Tab */}
@@ -654,10 +770,11 @@ export default function SchoolConfigPage() {
                                         </div>
                                     </CardContent>
                                 </Card>
+
                             </TabsContent>
 
                             {/* Financial Tab */}
-                            <TabsContent value="financial" className="m-0">
+                            <TabsContent value="financial" className="m-0 space-y-6">
                                 <Card className="border-border shadow-sm">
                                     <CardHeader>
                                         <CardTitle>Financial & System Settings</CardTitle>
@@ -707,11 +824,20 @@ export default function SchoolConfigPage() {
                                         </div>
                                     </CardContent>
                                 </Card>
+
+                                <SchoolBankAccountsCard />
                             </TabsContent>
                             </form>
 
-                            {/* Email Server (SMTP) Tab */}
-                            <TabsContent value="email" className="m-0">
+                            {/* Email Server (SMTP) & Notification Channels Tab */}
+                            <TabsContent value="email" className="m-0 space-y-6">
+                                <NotificationChannelsCard
+                                    smsEnabled={config?.smsEnabled}
+                                    emailEnabled={config?.emailEnabled}
+                                    smsSettings={config?.smsSettings}
+                                    notificationFeatureToggles={config?.notificationFeatureToggles}
+                                />
+                                <NotificationTrackerCard />
                                 <EmailServerTab initialSmtp={config?.smtpSettings} />
                             </TabsContent>
 
@@ -739,6 +865,29 @@ export default function SchoolConfigPage() {
                             {/* Classroom Configuration Tab */}
                             <TabsContent value="classroom" className="m-0">
                                 <ClassroomConfigTab />
+                            </TabsContent>
+
+                            {/* Grading & Exam Rules Tab */}
+                            <TabsContent value="grading" className="m-0">
+                                <GradingExamRulesTab initialGradeScale={config?.gradeScale} />
+                            </TabsContent>
+
+                            {/* Fee Reminders & Late Fine Tab */}
+                            <TabsContent value="fee-policy" className="m-0">
+                                <FeeRemindersLateFineTab
+                                    initialPolicy={config?.feeReminderSettings}
+                                    currencySymbol={config?.currencySymbol || "₹"}
+                                />
+                            </TabsContent>
+
+                            {/* ID & Numbering Rules Tab */}
+                            <TabsContent value="numbering" className="m-0">
+                                <IdNumberingRulesTab initialSettings={config?.numberingSettings} />
+                            </TabsContent>
+
+                            {/* Role-Scoped Audit Logs Tab */}
+                            <TabsContent value="audit-logs" className="m-0">
+                                <AuditLogsTab />
                             </TabsContent>
                         </div>
                     </Tabs>

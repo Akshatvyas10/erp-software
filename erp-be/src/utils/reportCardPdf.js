@@ -10,6 +10,7 @@ export const generateReportCardPdfStream = ({
     classroom = {},
     results = [],
     logoBuffer = null,
+    coScholastic = null,
 }) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40 });
 
@@ -104,6 +105,34 @@ export const generateReportCardPdfStream = ({
         40,
         y
     );
+
+    if (coScholastic) {
+        y += 24;
+        if (y > 680) {
+            doc.addPage();
+            y = 50;
+        }
+        doc.font('Helvetica-Bold').fontSize(10).fillColor('#111111').text('Co-Scholastic Areas (CCE Grading)', 40, y);
+        y += 16;
+        const cceItems = [
+            ['Work Education', coScholastic.workEducation || 'A'],
+            ['Art Education', coScholastic.artEducation || 'A'],
+            ['Health & Physical Education', coScholastic.healthPhysical || 'A'],
+            ['Discipline', coScholastic.discipline || 'A'],
+            ['Attitude & Values', coScholastic.attitudeValues || 'A'],
+        ];
+        doc.font('Helvetica').fontSize(9).fillColor('#222222');
+        cceItems.forEach(([label, grade]) => {
+            doc.text(`${label}:`, 44, y, { width: 220 });
+            doc.font('Helvetica-Bold').text(String(grade), 270, y);
+            doc.font('Helvetica');
+            y += 15;
+        });
+        if (coScholastic.teacherRemarks) {
+            doc.font('Helvetica-Oblique').fontSize(8.5).fillColor('#444444')
+                .text(`Class Teacher Remarks: ${coScholastic.teacherRemarks}`, 44, y + 4, { width: 500 });
+        }
+    }
 
     doc.moveDown(3);
     doc.fontSize(9).font('Helvetica').fillColor('#666666')

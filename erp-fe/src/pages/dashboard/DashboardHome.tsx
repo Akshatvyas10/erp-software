@@ -139,15 +139,15 @@ export default function DashboardHome() {
 
     return (
         <motion.div
-            className="space-y-8 max-w-7xl mx-auto"
+            className="space-y-6 sm:space-y-8 max-w-7xl mx-auto"
             variants={containerVariants}
             initial="hidden"
             animate="show"
         >
             {/* Header */}
-            <motion.div variants={itemVariants} className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <motion.div variants={itemVariants} className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 sm:gap-4">
                 <div>
-                    <h1 className="text-3xl font-bold text-foreground tracking-tight">
+                    <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
                         Welcome, {String(user?.firstName || "")} {String(user?.lastName || "")}
                     </h1>
                     <p className="text-muted-foreground mt-1 text-sm">
@@ -179,13 +179,13 @@ export default function DashboardHome() {
             </motion.div>
 
             {/* Metrics Overview */}
-            <motion.div variants={itemVariants} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <motion.div variants={itemVariants} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 {liveMetrics.map((metric, idx) => (
-                    <Card key={idx} className="hover-lift overflow-hidden border-border/60">
-                        <CardContent className="p-6">
-                            <div className="flex items-center justify-between mb-4">
-                                <div className={`p-3 rounded-xl ${metric.bg}`}>
-                                    <metric.icon className={`h-5 w-5 ${metric.color}`} />
+                    <Card key={idx} className="hover-lift overflow-hidden border-border/60 rounded-xl">
+                        <CardContent className="p-4 sm:p-6">
+                            <div className="flex items-center justify-between mb-3 sm:mb-4">
+                                <div className={`p-2.5 sm:p-3 rounded-xl ${metric.bg}`}>
+                                    <metric.icon className={`h-4 w-4 sm:h-5 sm:w-5 ${metric.color}`} />
                                 </div>
                                 {statsQuery.isLoading ? (
                                     <Skeleton className="h-6 w-12 rounded-full" />
@@ -202,7 +202,7 @@ export default function DashboardHome() {
                                 {statsQuery.isLoading ? (
                                     <Skeleton className="h-9 w-24 mb-1" />
                                 ) : (
-                                    <h3 className="text-3xl font-bold tracking-tight text-foreground">
+                                    <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                                         {metric.value?.toLocaleString() ?? "—"}
                                     </h3>
                                 )}

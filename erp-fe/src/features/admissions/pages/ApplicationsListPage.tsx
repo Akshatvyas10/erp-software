@@ -6,8 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useListApplications, useListForms, useToggleFormStatus, useBulkToggleFormStatus } from '../api/admissionApi';
+import { useListApplications, useListForms, useToggleFormStatus, useBulkToggleFormStatus, useCollectAdmissionFee, useConvertApplicationOneClick } from '../api/admissionApi';
 import { ProcessApplicationModal } from '../components/ProcessApplicationModal';
+import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { CopyLinkButton } from '../components/CopyLinkButton';
 import type { AdmissionApplication, AdmissionForm } from '../../../types/erp';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -17,8 +18,10 @@ import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/aler
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/lib/errorUtils';
+import { useSessionMode } from '@/hooks/useSessionMode';
 
 export function ApplicationsListPage() {
+    const { isReadOnly } = useSessionMode();
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [searchTerm, setSearchTerm] = useState('');
 
@@ -30,6 +33,16 @@ export function ApplicationsListPage() {
     const [selectedFormIds, setSelectedFormIds] = useState<string[]>([]);
     const toggleFormStatusMutation = useToggleFormStatus();
     const bulkToggleFormStatusMutation = useBulkToggleFormStatus();
+    const collectFeeMutation = useCollectAdmissionFee();
+    const convertOneClickMutation = useConvertApplicationOneClick();
+
+    const [feeModalApp, setFeeModalApp] = useState<(AdmissionApplication & { admissionFeeStatus?: string; admissionFeeAmount?: number | string }) | null>(null);
+    const [feeAmount, setFeeAmount] = useState('1000');
+    const [feeMode, setFeeMode] = useState('CASH');
+    const [feeRef, setFeeRef] = useState('');
+
+    const [convertModalApp, setConvertModalApp] = useState<(AdmissionApplication & { admissionFeeStatus?: string; admissionFeeAmount?: number | string }) | null>(null);
+    const [convertInvoiceAmount, setConvertInvoiceAmount] = useState('');
 
     // Filter params
     const queryParams = {
@@ -115,12 +128,14 @@ export function ApplicationsListPage() {
                         Review and manage incoming student admission applications.
                     </p>
                 </div>
-                <Button asChild>
-                    <Link to="/dashboard/admissions/generate">
-                        <Plus className="mr-2 h-4 w-4" />
-                        Generate Form
-                    </Link>
-                </Button>
+                {!isReadOnly && (
+                    <Button asChild>
+                        <Link to="/dashboard/admissions/generate">
+                            <Plus className="mr-2 h-4 w-4" />
+                            Generate Form
+                        </Link>
+                    </Button>
+                )}
             </div>
 
             <Tabs defaultValue="applications" className="space-y-6">
@@ -223,18 +238,54 @@ export function ApplicationsListPage() {
                                                 {new Date(app.createdAt).toLocaleDateString()}
                                             </TableCell>
                                             <TableCell className="px-6 py-4">
-                                                {getStatusBadge(app.status)}
+                                                <div className="flex flex-col gap-1 items-start">
+                                                    {getStatusBadge(app.status)}
+                                                    {(app as AdmissionApplication & { admissionFeeStatus?: string; admissionFeeAmount?: number | string }).admissionFeeStatus === 'PAID' ? (
+                                                        <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                                                            Fee Paid (₹{Number((app as AdmissionApplication & { admissionFeeAmount?: number | string }).admissionFeeAmount || 0).toLocaleString('en-IN')})
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-600">
+                                                            Fee Pending
+                                                        </Badge>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             <TableCell className="px-6 py-4 text-right">
-                                                {app.status === 'Pending' && (
-                                                    <div className="flex justify-end gap-2">
+                                                {!isReadOnly && app.status === 'Pending' && (
+                                                    <div className="flex flex-wrap justify-end gap-2">
+                                                        {(app as AdmissionApplication & { admissionFeeStatus?: string }).admissionFeeStatus !== 'PAID' && (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => {
+                                                                    setFeeModalApp(app);
+                                                                    setFeeAmount('1000');
+                                                                    setFeeMode('CASH');
+                                                                    setFeeRef('');
+                                                                }}
+                                                            >
+                                                                Collect Fee
+                                                            </Button>
+                                                        )}
+                                                        <Button
+                                                            size="sm"
+                                                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                            onClick={() => {
+                                                                setConvertModalApp(app);
+                                                                const existingAmt = Number((app as AdmissionApplication & { admissionFeeAmount?: number | string }).admissionFeeAmount || 0);
+                                                                setConvertInvoiceAmount(existingAmt > 0 ? String(existingAmt) : '1500');
+                                                            }}
+                                                        >
+                                                            One-Click Convert
+                                                        </Button>
                                                         <Button
                                                             variant="outline"
                                                             size="sm"
                                                             className="text-purple-600 border-purple-200 hover:text-purple-700 hover:bg-purple-50"
                                                             onClick={() => openProcessModal(app)}
                                                         >
-                                                            Process Application
+                                                            Review
                                                         </Button>
                                                     </div>
                                                 )}
@@ -267,7 +318,7 @@ export function ApplicationsListPage() {
                             </div>
                         ) : (
                             <div className="overflow-x-auto">
-                                {selectedFormIds.length > 0 && (
+                                {!isReadOnly && selectedFormIds.length > 0 && (
                                     <div className="bg-muted/30 p-3 border-b flex items-center justify-between">
                                         <span className="text-sm font-medium">{selectedFormIds.length} forms selected</span>
                                         <div className="flex gap-2">
@@ -283,12 +334,14 @@ export function ApplicationsListPage() {
                                 <Table>
                                     <TableHeader className="text-xs text-muted-foreground uppercase bg-muted/50">
                                         <TableRow>
-                                            <TableHead className="px-6 py-4 font-medium w-12">
-                                                <Checkbox 
-                                                    checked={selectedFormIds.length === forms.length && forms.length > 0}
-                                                    onCheckedChange={(checked) => handleSelectAllForms(!!checked)}
-                                                />
-                                            </TableHead>
+                                            {!isReadOnly && (
+                                                <TableHead className="px-6 py-4 font-medium w-12">
+                                                    <Checkbox 
+                                                        checked={selectedFormIds.length === forms.length && forms.length > 0}
+                                                        onCheckedChange={(checked) => handleSelectAllForms(!!checked)}
+                                                    />
+                                                </TableHead>
+                                            )}
                                             <TableHead className="px-6 py-4 font-medium">Classroom</TableHead>
                                             <TableHead className="px-6 py-4 font-medium">Created On</TableHead>
                                             <TableHead className="px-6 py-4 font-medium">Expires On</TableHead>
@@ -303,12 +356,14 @@ export function ApplicationsListPage() {
                                             const publicUrl = `${window.location.origin}/public/admissions/${form.token}`;
                                             return (
                                                 <TableRow key={form.id} className="hover:bg-muted/30 transition-colors">
-                                                    <TableCell className="px-6 py-4">
-                                                        <Checkbox 
-                                                            checked={selectedFormIds.includes(form.id)}
-                                                            onCheckedChange={(checked) => handleSelectForm(form.id, !!checked)}
-                                                        />
-                                                    </TableCell>
+                                                    {!isReadOnly && (
+                                                        <TableCell className="px-6 py-4">
+                                                            <Checkbox 
+                                                                checked={selectedFormIds.includes(form.id)}
+                                                                onCheckedChange={(checked) => handleSelectForm(form.id, !!checked)}
+                                                            />
+                                                        </TableCell>
+                                                    )}
                                                     <TableCell className="px-6 py-4 font-medium">
                                                         {form.classroom?.name} {form.classroom?.section}
                                                         <div className="text-xs text-muted-foreground mt-1 font-normal">
@@ -329,14 +384,16 @@ export function ApplicationsListPage() {
                                                         )}
                                                     </TableCell>
                                                     <TableCell className="px-6 py-4 flex justify-end gap-2">
-                                                        <Button 
-                                                            variant="outline" 
-                                                            size="sm"
-                                                            onClick={() => handleToggleFormStatus(form.id)}
-                                                            disabled={toggleFormStatusMutation.isPending || isExpired}
-                                                        >
-                                                            {form.isActive ? 'Deactivate' : 'Activate'}
-                                                        </Button>
+                                                        {!isReadOnly && (
+                                                            <Button 
+                                                                variant="outline" 
+                                                                size="sm"
+                                                                onClick={() => handleToggleFormStatus(form.id)}
+                                                                disabled={toggleFormStatusMutation.isPending || isExpired}
+                                                            >
+                                                                {form.isActive ? 'Deactivate' : 'Activate'}
+                                                            </Button>
+                                                        )}
                                                         {isActive && (
                                                             <CopyLinkButton link={publicUrl} variant="outline" />
                                                         )}
@@ -359,6 +416,131 @@ export function ApplicationsListPage() {
                 onClose={() => setModalOpen(false)} 
                 application={selectedApp} 
             />
+
+            {/* Collect Admission Fee Modal */}
+            <ResponsiveModal
+                open={Boolean(feeModalApp)}
+                onOpenChange={(open) => !open && setFeeModalApp(null)}
+                title="Collect Admission Fee"
+                description={feeModalApp ? `${feeModalApp.studentFirstName} ${feeModalApp.studentLastName}` : undefined}
+                maxWidth="sm:max-w-md"
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setFeeModalApp(null)}>
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={collectFeeMutation.isPending || Number(feeAmount) <= 0}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                            onClick={() => {
+                                if (!feeModalApp) return;
+                                collectFeeMutation.mutate(
+                                    {
+                                        applicationId: feeModalApp.id,
+                                        amount: Number(feeAmount),
+                                        paymentMode: feeMode,
+                                        referenceNumber: feeRef || undefined,
+                                    },
+                                    {
+                                        onSuccess: () => {
+                                            toast.success('Admission fee collected!');
+                                            setFeeModalApp(null);
+                                        },
+                                        onError: (err) => toast.error(getApiErrorMessage(err, 'Failed to collect fee')),
+                                    }
+                                );
+                            }}
+                        >
+                            {collectFeeMutation.isPending ? 'Saving...' : 'Confirm Fee Payment'}
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="space-y-3 text-xs">
+                    <div className="space-y-1">
+                        <label className="font-semibold">Amount (₹)</label>
+                        <Input type="number" value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                        <label className="font-semibold">Payment Mode</label>
+                        <Select value={feeMode} onValueChange={setFeeMode}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent position="popper">
+                                <SelectItem value="CASH">Cash</SelectItem>
+                                <SelectItem value="UPI">UPI</SelectItem>
+                                <SelectItem value="CARD">Card</SelectItem>
+                                <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-1">
+                        <label className="font-semibold">Reference / UTR (Optional)</label>
+                        <Input placeholder="e.g. UPI-992104" value={feeRef} onChange={(e) => setFeeRef(e.target.value)} />
+                    </div>
+                </div>
+            </ResponsiveModal>
+
+            {/* One-Click Convert Modal */}
+            <ResponsiveModal
+                open={Boolean(convertModalApp)}
+                onOpenChange={(open) => !open && setConvertModalApp(null)}
+                title="One-Click Admission Conversion"
+                description={convertModalApp ? `Convert ${convertModalApp.studentFirstName} ${convertModalApp.studentLastName} to an active Student` : undefined}
+                maxWidth="sm:max-w-md"
+                footer={
+                    <div className="flex w-full justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setConvertModalApp(null)}>
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={convertOneClickMutation.isPending}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                            onClick={() => {
+                                if (!convertModalApp) return;
+                                convertOneClickMutation.mutate(
+                                    {
+                                        applicationId: convertModalApp.id,
+                                        invoiceAmount: Number(convertInvoiceAmount || 0) || undefined,
+                                    },
+                                    {
+                                        onSuccess: (res) => {
+                                            const d = res?.data;
+                                            toast.success(
+                                                `Admitted! Adm No: ${d?.admissionNumber || ''}, Roll No: ${d?.rollNumber || ''}${d?.invoice?.invoiceNumber ? `, Invoice: ${d.invoice.invoiceNumber}` : ''}`
+                                            );
+                                            setConvertModalApp(null);
+                                        },
+                                        onError: (err) => toast.error(getApiErrorMessage(err, 'Conversion failed')),
+                                    }
+                                );
+                            }}
+                        >
+                            {convertOneClickMutation.isPending ? 'Converting...' : 'Convert to Student'}
+                        </Button>
+                    </div>
+                }
+            >
+                <div className="space-y-3 text-xs">
+                    <div className="rounded-xl border border-border/70 bg-muted/30 p-3 space-y-1">
+                        <p className="font-semibold text-foreground">This one-click action will automatically:</p>
+                        <ul className="list-disc pl-4 text-muted-foreground space-y-0.5">
+                            <li>Create Student &amp; User login credentials</li>
+                            <li>Generate Admission Number &amp; assign next Classroom Roll Number</li>
+                            <li>Generate Admission Fee Invoice in the active academic session</li>
+                        </ul>
+                    </div>
+                    <div className="space-y-1">
+                        <label className="font-semibold">Admission Invoice Amount (₹, 0 to skip)</label>
+                        <Input
+                            type="number"
+                            value={convertInvoiceAmount}
+                            onChange={(e) => setConvertInvoiceAmount(e.target.value)}
+                        />
+                    </div>
+                </div>
+            </ResponsiveModal>
         </div>
     );
 }

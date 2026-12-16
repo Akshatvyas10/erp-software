@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import feeApi, { type FeeReminderLog } from '../api/feeApi';
 import queryKeys from '@/lib/queryKeys';
 import { usePermissions } from '@/store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
+import { getQuotaLabel } from '@/constants/quotas';
 import { formatMoney, toMoney } from '../utils/moneyUtils';
 import { DatePicker } from '@/components/common/DatePicker';
 import { Button } from '@/components/ui/button';
@@ -53,10 +55,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
+import { getSessionInstallmentHints, getSessionMonths } from '@/utils/academicSession';
 
 interface FeeRemindersTabProps {
   classrooms?: Array<{ id: string; name: string }>;
-  academicYears?: Array<{ id: string; name: string; isCurrent: boolean }>;
+  academicYears?: Array<{ id: string; name: string; startDate?: string; endDate?: string; isCurrent: boolean }>;
   onOpenLedger?: (studentId: string) => void;
 }
 
@@ -67,7 +70,8 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canManage = can('fees', 'manage');
+  const { isReadOnly, selectedSession, currentSession } = useSessionMode();
+  const canManage = !isReadOnly && can('fees', 'manage');
 
   // Filters
   const [selectedClassroom, setSelectedClassroom] = useState<string>('ALL');
@@ -472,7 +476,7 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-muted-foreground">Period Tag (Optional)</label>
             <Input
-              placeholder="e.g. 2026-Q1, 2026-04"
+              placeholder={`e.g. ${selectedSession?.name || currentSession?.name || 'Term-1'}, ${getSessionMonths(academicYears.find((y) => y.id === selectedAcademicYear) || selectedSession || currentSession)[0]?.key || new Date().toISOString().slice(0, 7)}`}
               value={periodKey}
               onChange={(e) => setPeriodKey(e.target.value)}
               className="h-8 text-xs bg-background"
@@ -488,10 +492,14 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Installments</SelectItem>
-                <SelectItem value="1">Inst 1 (e.g. 15 Jun)</SelectItem>
-                <SelectItem value="2">Inst 2 (e.g. 15 Sep)</SelectItem>
-                <SelectItem value="3">Inst 3 (e.g. 15 Dec)</SelectItem>
-                <SelectItem value="4">Inst 4 (e.g. 15 Mar)</SelectItem>
+                {getSessionInstallmentHints(
+                  academicYears.find((y) => y.id === selectedAcademicYear) || selectedSession || currentSession,
+                  4
+                ).map((hint) => (
+                  <SelectItem key={hint.index} value={String(hint.index)}>
+                    Inst {hint.index} (e.g. {hint.label})
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -607,7 +615,7 @@ export const FeeRemindersTab: React.FC<FeeRemindersTabProps> = ({
                     </TableCell>
                     <TableCell className="py-2.5">
                       <div className="text-xs font-medium text-foreground">{student.classroomName}</div>
-                      <div className="text-[10px] text-muted-foreground uppercase">{student.feeQuota}</div>
+                      <div className="text-[10px] text-muted-foreground">{getQuotaLabel(student.feeQuota)}</div>
                     </TableCell>
                     <TableCell className="py-2.5">
                       <div className="text-xs text-foreground flex items-center gap-1">

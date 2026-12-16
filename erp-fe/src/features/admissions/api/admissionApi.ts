@@ -49,6 +49,34 @@ export const admissionService = {
         return response.data;
     },
 
+    collectAdmissionFee: async (params: {
+        applicationId: string;
+        amount: number;
+        paymentMode: string;
+        referenceNumber?: string;
+    }) => {
+        const response = await api.post(`/admissions/${params.applicationId}/collect-fee`, {
+            amount: params.amount,
+            paymentMode: params.paymentMode,
+            referenceNumber: params.referenceNumber,
+        });
+        return response.data;
+    },
+
+    convertApplicationOneClick: async (params: {
+        applicationId: string;
+        invoiceAmount?: number;
+        rollNumber?: string;
+        admissionNumber?: string;
+    }) => {
+        const response = await api.post(`/admissions/${params.applicationId}/convert`, {
+            invoiceAmount: params.invoiceAmount,
+            rollNumber: params.rollNumber,
+            admissionNumber: params.admissionNumber,
+        });
+        return response.data;
+    },
+
     bulkToggleFormStatus: async (params: { ids: string[]; isActive: boolean }) => {
         const response = await api.patch(`/admissions/forms/bulk-toggle-status`, params);
         return response.data;
@@ -130,6 +158,29 @@ export const useBulkToggleFormStatus = () => {
         mutationFn: admissionService.bulkToggleFormStatus,
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['admissionForms'] });
+        },
+    });
+};
+
+export const useCollectAdmissionFee = () => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: admissionService.collectAdmissionFee,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['admissionApplications'] });
+        },
+    });
+};
+
+export const useConvertApplicationOneClick = () => {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: admissionService.convertApplicationOneClick,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['admissionApplications'] });
+            queryClient.invalidateQueries({ queryKey: ['students'] });
+            queryClient.invalidateQueries({ queryKey: ['fees'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
         },
     });
 };

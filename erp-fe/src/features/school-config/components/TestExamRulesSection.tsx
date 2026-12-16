@@ -204,17 +204,16 @@ export function TestExamRulesSection() {
                         {departments.map((d) => {
                             const isSelected = d.id === selectedDeptId;
                             return (
-                                <button
+                                <Button
                                     key={d.id}
                                     type="button"
+                                    size="sm"
+                                    variant={isSelected ? "default" : "outline"}
                                     onClick={() => setSelectedDeptId(d.id)}
-                                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border ${isSelected
-                                        ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                                        : "bg-muted/40 text-muted-foreground hover:bg-muted border-border/80"
-                                        }`}
+                                    className="h-auto px-3.5 py-1.5 rounded-full text-xs font-bold"
                                 >
                                     {d.name}
-                                </button>
+                                </Button>
                             );
                         })}
                     </div>

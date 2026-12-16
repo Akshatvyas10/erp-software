@@ -2,9 +2,11 @@
 
 import path from 'path';
 import fs from 'fs';
-import { Op, literal, fn, col } from 'sequelize';
+import { Op, Sequelize, literal, fn, col } from 'sequelize';
 import db from '../models/index.js';
-const { Student, User, Role, Classroom, ClassroomStudent, Teacher, StudentAcademicHistory, PromotionLog, StudentProfileCorrectionRequest } = db;
+const { Student, User, Role, Classroom, ClassroomStudent, Teacher, StudentAcademicHistory, PromotionLog, StudentProfileCorrectionRequest, StudentSibling, ParentStudent } = db;
+import bcrypt from 'bcryptjs';
+import { recordAuditLog } from '../services/audit.service.js';
 import { success, error } from '../utils/apiResponse.js';
 import { parsePagination } from '../utils/pagination.js';
 import permissionEmitter from '../events/permissionEmitter.js';
@@ -171,6 +173,10 @@ const listStudents = async (req, res, next) => {
                 { '$account.last_name$': { [Op.iLike]: `%${search}%` } },
                 { '$account.email$': { [Op.iLike]: `%${search}%` } },
                 { '$account.user_id$': { [Op.iLike]: `%${search}%` } },
+                Sequelize.where(
+                    fn('concat', col('account.first_name'), ' ', col('account.last_name')),
+                    { [Op.iLike]: `%${search}%` }
+                ),
             ];
         }
 
@@ -392,6 +398,18 @@ const createStudent = async (req, res, next) => {
 
         // Warm permission cache
         permissionEmitter.emit('role:changed', { userId: user.id });
+
+        setImmediate(async () => {
+            try {
+                const { notifyWelcomeCredentials } = await import('../services/notification.service.js');
+                await notifyWelcomeCredentials({
+                    email: user.email,
+                    phone: student.guardianPhone || user.phone || null,
+                    userName: `${user.firstName} ${user.lastName}`.trim() || 'Student',
+                    roleName: 'Student',
+                });
+            } catch (_) {}
+        });
 
         // ── 8. Safe Async Welcome Emails Dispatch ─────────────────────────────
         // Never await inside transaction; failures in SMTP must NOT fail enrollment API response
@@ -645,9 +663,215 @@ const downloadTransferCertificate = async (req, res, next) => {
     }
 };
 
+const listStudentSiblings = async (req, res, next) => {
+    try {
+        const studentId = req.params.id;
+        const allowed = await assertStudentRecordAccess(req, studentId);
+        if (!allowed) return error(res, 'Forbidden: You do not have access to this student record.', 403);
+
+        const links = await StudentSibling.findAll({
+            where: { studentId },
+            include: [
+                {
+                    model: Student,
+                    as: 'sibling',
+                    attributes: ['id', 'studentId', 'admissionNumber', 'gender', 'guardianPhone'],
+                    include: [
+                        { model: User, as: 'account', attributes: ['id', 'firstName', 'lastName', 'email'] },
+                        {
+                            model: ClassroomStudent,
+                            as: 'classroomEnrollments',
+                            required: false,
+                            include: [{ model: Classroom, as: 'classroom', attributes: ['id', 'name', 'section'] }],
+                        },
+                    ],
+                },
+            ],
+            order: [['createdAt', 'ASC']],
+        });
+
+        return success(res, { siblings: links });
+    } catch (err) { next(err); }
+};
+
+const linkStudentSibling = async (req, res, next) => {
+    try {
+        const studentId = req.params.id;
+        const { siblingId, relation = 'Sibling' } = req.body;
+        if (!siblingId) return error(res, 'siblingId is required', 400);
+        if (studentId === siblingId) return error(res, 'A student cannot be linked as their own sibling.', 400);
+
+        await db.sequelize.transaction(async (t) => {
+            const [primary, target] = await Promise.all([
+                Student.findByPk(studentId, { transaction: t }),
+                Student.findByPk(siblingId, { transaction: t }),
+            ]);
+            if (!primary || !target) {
+                const err = new Error('Student or sibling record not found.');
+                err.statusCode = 404;
+                throw err;
+            }
+
+            const existing = await StudentSibling.findOne({
+                where: { studentId, siblingId },
+                transaction: t,
+            });
+            if (existing) {
+                const err = new Error('These students are already linked as siblings.');
+                err.statusCode = 409;
+                throw err;
+            }
+
+            const cleanRelation = String(relation || 'Sibling').trim().slice(0, 40);
+            await StudentSibling.create({ studentId, siblingId, relation: cleanRelation }, { transaction: t });
+            await StudentSibling.findOrCreate({
+                where: { studentId: siblingId, siblingId: studentId },
+                defaults: { relation: cleanRelation },
+                transaction: t,
+            });
+
+            await recordAuditLog({
+                actorUserId: req.user?.id,
+                action: 'STUDENT_SIBLING_LINKED',
+                entityType: 'StudentSibling',
+                entityId: studentId,
+                summary: { studentId, siblingId, relation: cleanRelation },
+                req,
+                transaction: t,
+            });
+        });
+
+        return success(res, null, 'Sibling linked successfully', 201);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
+
+const unlinkStudentSibling = async (req, res, next) => {
+    try {
+        const { id: studentId, siblingId } = req.params;
+        await db.sequelize.transaction(async (t) => {
+            await StudentSibling.destroy({
+                where: {
+                    [Op.or]: [
+                        { studentId, siblingId },
+                        { studentId: siblingId, siblingId: studentId },
+                    ],
+                },
+                transaction: t,
+            });
+            await recordAuditLog({
+                actorUserId: req.user?.id,
+                action: 'STUDENT_SIBLING_UNLINKED',
+                entityType: 'StudentSibling',
+                entityId: studentId,
+                summary: { studentId, siblingId },
+                req,
+                transaction: t,
+            });
+        });
+        return success(res, null, 'Sibling link removed');
+    } catch (err) { next(err); }
+};
+
+const createOrLinkParentAccount = async (req, res, next) => {
+    try {
+        const studentId = req.params.id;
+        const { email, password, firstName, lastName, phone, relationship = 'Parent' } = req.body;
+        if (!email) return error(res, 'Parent email is required', 400);
+
+        const cleanEmail = String(email).trim().toLowerCase();
+
+        const result = await db.sequelize.transaction(async (t) => {
+            const student = await Student.findByPk(studentId, { transaction: t });
+            if (!student) {
+                const err = new Error('Student not found');
+                err.statusCode = 404;
+                throw err;
+            }
+
+            const [parentRole] = await Role.findOrCreate({
+                where: { name: 'parent' },
+                defaults: { name: 'parent', description: 'Parent / Guardian Portal Access', isActive: true },
+                transaction: t,
+            });
+
+            let parentUser = await User.findOne({ where: { email: cleanEmail }, transaction: t });
+            let created = false;
+
+            if (!parentUser) {
+                if (!password || String(password).length < 6) {
+                    const err = new Error('Password (min 6 characters) is required when creating a new parent account.');
+                    err.statusCode = 400;
+                    throw err;
+                }
+                const [seqRes] = await db.sequelize.query("SELECT nextval('erp_user_id_seq') as seq", { transaction: t });
+                const hashedPassword = await bcrypt.hash(String(password), 12);
+                parentUser = await User.create(
+                    {
+                        userId: `PAR-${String(seqRes[0].seq).padStart(5, '0')}`,
+                        email: cleanEmail,
+                        password: hashedPassword,
+                        firstName: String(firstName || student.guardianName || 'Parent').trim().slice(0, 80),
+                        lastName: String(lastName || '').trim().slice(0, 80),
+                        phone: phone ? String(phone).trim().slice(0, 20) : student.guardianPhone || null,
+                        isActive: true,
+                        emailVerified: true,
+                    },
+                    { transaction: t }
+                );
+                created = true;
+            }
+
+            await parentUser.addRole(parentRole, { transaction: t });
+
+            // Link primary student + any linked siblings automatically
+            const siblingRows = await StudentSibling.findAll({
+                where: { studentId },
+                attributes: ['siblingId'],
+                transaction: t,
+                raw: true,
+            });
+            const targetStudentIds = [studentId, ...siblingRows.map((s) => s.siblingId)];
+
+            for (const sid of targetStudentIds) {
+                await ParentStudent.findOrCreate({
+                    where: { parentUserId: parentUser.id, studentId: sid },
+                    defaults: { relationship: String(relationship || 'Parent').trim().slice(0, 40), isPrimary: sid === studentId },
+                    transaction: t,
+                });
+            }
+
+            await recordAuditLog({
+                actorUserId: req.user?.id,
+                action: 'PARENT_ACCOUNT_LINKED',
+                entityType: 'ParentStudent',
+                entityId: parentUser.id,
+                summary: { studentIds: targetStudentIds, parentEmail: cleanEmail, created },
+                req,
+                transaction: t,
+            });
+
+            return {
+                parentUser: { id: parentUser.id, userId: parentUser.userId, email: parentUser.email },
+                linkedStudentsCount: targetStudentIds.length,
+                created,
+            };
+        });
+
+        return success(res, result, result.created ? 'Parent account created & linked' : 'Existing parent account linked', 201);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
+
 export {
     listStudents, getStudent, getMyStudentProfile,
     createStudent, updateStudent, deleteStudent,
     getStudentExamResults, getStudentAttendance,
-    getStudentAcademicHistory, downloadTransferCertificate
+    getStudentAcademicHistory, downloadTransferCertificate,
+    listStudentSiblings, linkStudentSibling, unlinkStudentSibling,
+    createOrLinkParentAccount,
 };

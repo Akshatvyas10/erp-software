@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, BookOpen, Save, Plus, ArrowLeft, Calendar as CalendarIcon, ShieldAlert, Search, Filter, Sparkles, Send, Upload, Download, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { AutoGenerateExamScheduleDialog } from "@/features/classrooms/components/directory/AutoGenerateExamScheduleDialog";
+import { CoScholasticDialog } from "@/features/exams/components/CoScholasticDialog";
 import { format, parseISO, isWithinInterval, startOfDay, endOfDay } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import api from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/errorUtils";
 import { useAuth, usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import { useEvents } from "@/hooks/useEvents";
 import { useDebounce } from "@/hooks/use-debounce";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,6 +60,7 @@ interface ExamResult {
 export default function GradebookTab({ classroomId, enrollments, subjects, canEdit, classTeacherId }: { classroomId: string, enrollments: ClassroomEnrollment[], subjects: ClassroomSubject[], canEdit: boolean, classTeacherId?: string }) {
     const { user } = useAuth();
     const { hasRole } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const qc = useQueryClient();
     const [createScheduleOpen, setCreateScheduleOpen] = useState(false);
     const [autoGenerateOpen, setAutoGenerateOpen] = useState(false);
@@ -96,6 +99,29 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
     const [statusFilter, setStatusFilter] = useState<"ALL" | "PASSED" | "FAILED">("ALL");
 
     const [csvDialogOpen, setCsvDialogOpen] = useState(false);
+    const [cceDialogOpen, setCceDialogOpen] = useState(false);
+    const [downloadingAdmitBulk, setDownloadingAdmitBulk] = useState(false);
+
+    const handleDownloadBulkAdmitCards = async () => {
+        if (!activeScheduleId) return;
+        try {
+            setDownloadingAdmitBulk(true);
+            const res = await api.get(`/exams/schedules/${activeScheduleId}/admit-cards/bulk-pdf`, {
+                responseType: "blob",
+            });
+            const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Bulk_AdmitCards_${activeScheduleId.slice(0, 8)}.pdf`;
+            a.click();
+            window.URL.revokeObjectURL(url);
+            toast.success("Bulk Admit Cards PDF downloaded");
+        } catch (err) {
+            toast.error(getApiErrorMessage(err, "Failed to download Bulk Admit Cards"));
+        } finally {
+            setDownloadingAdmitBulk(false);
+        }
+    };
     const [csvExamId, setCsvExamId] = useState("");
     const [csvRows, setCsvRows] = useState<Array<{ admissionNumber: string; marksObtained: string; isAbsent: boolean; remarks: string }>>([]);
 
@@ -179,7 +205,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
     });
 
     const isClassTeacher = user?.teacherId === classTeacherId;
-    const canManageSchedule = canEdit || hasRole('super_admin', 'admin') || isClassTeacher;
+    const canManageSchedule = !isReadOnly && (canEdit || hasRole('super_admin', 'admin') || isClassTeacher);
 
     const { data: events = [] } = useEvents();
 
@@ -433,6 +459,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
     };
 
     const canEditSubjectColumn = (subjectId: string, examStatus: string) => {
+        if (isReadOnly) return false;
         if (examStatus === 'PUBLISHED') return false;
         if (hasRole('super_admin', 'admin')) return true;
         if (isClassTeacher) return true;
@@ -442,6 +469,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
     };
 
     const canPublishExam = () => {
+        if (isReadOnly) return false;
         if (hasRole('super_admin', 'admin')) return true;
         if (isClassTeacher) return true;
         return false;
@@ -811,8 +839,28 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                             </SelectContent>
                         </Select>
                     </div>
-                    {canManageSchedule && (
-                        <Dialog open={csvDialogOpen} onOpenChange={setCsvDialogOpen}>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="rounded-xl gap-2"
+                            onClick={handleDownloadBulkAdmitCards}
+                            disabled={downloadingAdmitBulk}
+                        >
+                            {downloadingAdmitBulk ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                            Bulk Admit Cards (PDF)
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="rounded-xl gap-2"
+                            onClick={() => setCceDialogOpen(true)}
+                        >
+                            <Sparkles className="h-4 w-4 text-primary" />
+                            Co-Scholastic (CCE)
+                        </Button>
+                        {canManageSchedule && (
+                            <Dialog open={csvDialogOpen} onOpenChange={setCsvDialogOpen}>
                             <DialogTrigger asChild>
                                 <Button variant="outline" className="rounded-xl gap-2">
                                     <Upload className="h-4 w-4" /> Import CSV
@@ -931,6 +979,7 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                             </DialogContent>
                         </Dialog>
                     )}
+                    </div>
                 </div>
             )}
 
@@ -1296,6 +1345,15 @@ export default function GradebookTab({ classroomId, enrollments, subjects, canEd
                     </div>
                 </DialogContent>
             </Dialog>
+
+            <CoScholasticDialog
+                open={cceDialogOpen}
+                onOpenChange={setCceDialogOpen}
+                scheduleId={activeScheduleId}
+                scheduleName={activeSchedule?.name}
+                enrollments={enrollments}
+                canEdit={canManageSchedule && !isReadOnly}
+            />
         </div>
     );
 }

@@ -226,13 +226,15 @@ export function BlocksAndRoomsSection() {
                                             <div className="mt-4 space-y-2">
                                                 <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
                                                     <span>Rooms ({blockRooms.length})</span>
-                                                    <button
+                                                    <Button
                                                         type="button"
+                                                        variant="link"
+                                                        size="sm"
                                                         onClick={() => handleOpenRoomModal(block.id)}
-                                                        className="text-primary hover:underline font-bold flex items-center gap-1"
+                                                        className="h-auto p-0 text-xs font-bold gap-1"
                                                     >
                                                         <Plus className="w-3 h-3" /> Add Room
-                                                    </button>
+                                                    </Button>
                                                 </div>
 
                                                 {blockRooms.length === 0 ? (

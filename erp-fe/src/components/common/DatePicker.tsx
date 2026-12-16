@@ -2,6 +2,7 @@ import * as React from 'react';
 import { format } from 'date-fns';
 import { CalendarIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { parseSessionDateParts } from '@/utils/academicSession';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import {
@@ -35,20 +36,33 @@ export const DatePicker: React.FC<DatePickerProps> = ({
 
   const selectedDate = React.useMemo(() => {
     if (!value) return undefined;
+    const parts = parseSessionDateParts(value);
+    if (parts) {
+      return new Date(parts.year, parts.monthIndex, parts.day);
+    }
     const parsed = new Date(value);
     return isNaN(parsed.getTime()) ? undefined : parsed;
   }, [value]);
+
+  const [displayMonth, setDisplayMonth] = React.useState<Date | undefined>(selectedDate);
+
+  React.useEffect(() => {
+    if (selectedDate) {
+      setDisplayMonth(selectedDate);
+    }
+  }, [selectedDate, isOpen]);
 
   const handleSelect = (date: Date | undefined) => {
     if (date) {
       const formatted = format(date, 'yyyy-MM-dd');
       onChange?.(formatted);
+      setDisplayMonth(date);
       setIsOpen(false);
     }
   };
 
   return (
-    <Popover modal={true} open={isOpen} onOpenChange={setIsOpen}>
+    <Popover modal={false} open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <Button
           id={id}
@@ -67,10 +81,15 @@ export const DatePicker: React.FC<DatePickerProps> = ({
           </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0 rounded-2xl shadow-lg border border-border" align="start">
+      <PopoverContent
+        className="w-auto p-0 rounded-2xl shadow-lg border border-border z-[60]"
+        align="start"
+      >
         <Calendar
           mode="single"
           selected={selectedDate}
+          month={displayMonth}
+          onMonthChange={setDisplayMonth}
           onSelect={handleSelect}
           disabled={(date) => {
             if (minDate && date < minDate) return true;

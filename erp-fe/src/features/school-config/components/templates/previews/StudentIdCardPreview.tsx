@@ -2,6 +2,8 @@ import { QrCode, School, User, Bus, Phone, MapPin, ShieldCheck, Sparkles } from 
 import type { DocumentTemplateItem, TemplateFieldItem } from "@/features/school-config/api/documentTemplateApi";
 import { getModernPreset } from "../modernIdCardPresets";
 import { cn, getImageUrl } from "@/lib/utils";
+import { useSessionMode } from "@/hooks/useSessionMode";
+import { getFallbackSessionName } from "@/utils/academicSession";
 
 interface IdCardSchoolInfo {
     schoolName?: string;
@@ -60,6 +62,9 @@ export function StudentIdCardPreview({
     schoolInfo,
     data
 }: StudentIdCardPreviewProps) {
+    const { selectedSession, currentSession } = useSessionMode();
+    const resolvedAcademicYear =
+        data?.academicYear || selectedSession?.name || currentSession?.name || getFallbackSessionName();
     const design = template.designConfig || {};
     const format = design.format || "landscape"; // 'landscape' | 'long'
     const isLandscape = format === "landscape";
@@ -319,7 +324,7 @@ export function StudentIdCardPreview({
                                 </h4>
                             )}
                             <p className="text-[7.5px] opacity-75 font-medium truncate">
-                                {template.type === "TEACHER_ID_CARD" ? "Faculty Identity Badge" : "Student Identity Badge"} • 2026-27
+                                {template.type === "TEACHER_ID_CARD" ? "Faculty Identity Badge" : "Student Identity Badge"} • {resolvedAcademicYear}
                             </p>
                         </div>
                     </div>
@@ -482,7 +487,7 @@ export function StudentIdCardPreview({
                             <div className="p-0.5 rounded bg-white border shadow-2xs">
                                 <QrCode className="w-6 h-6 text-slate-900" />
                             </div>
-                            <span className="text-[7.5px] font-mono opacity-70">VALID 2026-27</span>
+                            <span className="text-[7.5px] font-mono opacity-70">VALID {resolvedAcademicYear}</span>
                         </div>
                     </div>
                 )}
@@ -495,7 +500,7 @@ export function StudentIdCardPreview({
                         borderColor: `${primaryColor}20`
                     }}
                 >
-                    <span className="font-semibold opacity-75">Academic Session 2026-27</span>
+                    <span className="font-semibold opacity-75">Academic Session {resolvedAcademicYear}</span>
                     <span className="font-black uppercase tracking-wider text-[7.5px] flex items-center gap-1" style={{ color: primaryColor }}>
                         <Sparkles className="w-2.5 h-2.5" /> Verified ID
                     </span>

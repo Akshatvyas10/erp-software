@@ -11,9 +11,9 @@ interface FeeSummaryCardsProps {
 export const FeeSummaryCards: React.FC<FeeSummaryCardsProps> = ({ stats, isLoading }) => {
   if (isLoading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-24 bg-muted animate-pulse rounded-lg border border-border" />
+          <div key={i} className="h-24 bg-muted animate-pulse rounded-xl border border-border" />
         ))}
       </div>
     );
@@ -26,7 +26,7 @@ export const FeeSummaryCards: React.FC<FeeSummaryCardsProps> = ({ stats, isLoadi
   const collectionRate = totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0;
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
       <StatCard
         title="Total Billed"
         value={`₹${totalBilled.toLocaleString('en-IN')}`}

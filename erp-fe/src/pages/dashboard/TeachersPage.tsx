@@ -6,6 +6,7 @@ import { getApiErrorMessage } from "@/lib/errorUtils";
 import type { Teacher, Pagination } from "@/types/erp";
 import type { DocumentTemplateItem } from "@/features/school-config/api/documentTemplateApi";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 import PermissionGate from "@/components/auth/PermissionGate";
 
 // Reusable Components
@@ -50,6 +51,9 @@ import { motion } from "framer-motion";
 import { TeacherWorkloadMatrix } from "@/features/teachers/components/TeacherWorkloadMatrix";
 import { BulkIdCardPrintDialog } from "@/features/school-config/components/templates/BulkIdCardPrintDialog";
 import { useGenerateTeacherCards, type TeacherCardItem } from "@/features/school-config/api/idCardApi";
+import { useDebounce } from "@/hooks/use-debounce";
+import { BulkImportDialog } from "@/features/import/components/BulkImportDialog";
+import { Upload } from "lucide-react";
 
 import {
     Select,
@@ -70,15 +74,18 @@ const fetchTeachers = async (page: number, search: string, status: string, emplo
 
 export default function TeachersPage() {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const navigate = useNavigate();
     const qc = useQueryClient();
 
     const [activeTab, setActiveTab] = useState<"directory" | "workload">("directory");
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
+    const debouncedSearch = useDebounce(search, 300);
     const [statusFilter, setStatusFilter] = useState("all");
     const [employmentTypeFilter, setEmploymentTypeFilter] = useState("all");
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    const [bulkImportOpen, setBulkImportOpen] = useState(false);
     const [teacherToEdit, setTeacherToEdit] = useState<Teacher | null>(null);
     const [teacherToDelete, setTeacherToDelete] = useState<string | null>(null);
 
@@ -111,8 +118,8 @@ export default function TeachersPage() {
     };
 
     const { data, isLoading, isFetching, refetch } = useQuery({
-        queryKey: ["teachers", page, search, statusFilter, employmentTypeFilter],
-        queryFn: () => fetchTeachers(page, search, statusFilter, employmentTypeFilter),
+        queryKey: ["teachers", page, debouncedSearch, statusFilter, employmentTypeFilter],
+        queryFn: () => fetchTeachers(page, debouncedSearch, statusFilter, employmentTypeFilter),
         enabled: can("teachers", "read"),
         staleTime: 60_000,
     });
@@ -287,28 +294,32 @@ export default function TeachersPage() {
                     >
                         <CreditCard className="h-4 w-4 text-primary" />
                     </Button>
-                    <PermissionGate resource="teachers" action="update">
-                        <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            className="h-8 w-8 text-muted-foreground hover:text-purple-600 hover:bg-purple-500/10"
-                            onClick={() => setTeacherToEdit(teacher)}
-                            title="Edit Faculty"
-                        >
-                            <Edit2 className="h-4 w-4" />
-                        </Button>
-                    </PermissionGate>
-                    <PermissionGate resource="teachers" action="delete">
-                        <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => setTeacherToDelete(teacher.id)}
-                            title="Delete Faculty"
-                        >
-                            <Trash2 className="h-4 w-4" />
-                        </Button>
-                    </PermissionGate>
+                    {!isReadOnly && (
+                        <>
+                            <PermissionGate resource="teachers" action="update">
+                                <Button
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    className="h-8 w-8 text-muted-foreground hover:text-purple-600 hover:bg-purple-500/10"
+                                    onClick={() => setTeacherToEdit(teacher)}
+                                    title="Edit Faculty"
+                                >
+                                    <Edit2 className="h-4 w-4" />
+                                </Button>
+                            </PermissionGate>
+                            <PermissionGate resource="teachers" action="delete">
+                                <Button
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                    onClick={() => setTeacherToDelete(teacher.id)}
+                                    title="Delete Faculty"
+                                >
+                                    <Trash2 className="h-4 w-4" />
+                                </Button>
+                            </PermissionGate>
+                        </>
+                    )}
                 </div>
             ),
         },
@@ -403,29 +414,37 @@ export default function TeachersPage() {
                 >
                     <CreditCard className="h-4 w-4 text-primary" /> Faculty ID Cards
                 </Button>
-                <PermissionGate resource="teachers" action="create">
-                    <Button
-                        className="gap-2 h-10 px-4 rounded-xl font-semibold shadow-sm"
-                        onClick={() => setIsCreateOpen(true)}
-                    >
-                        <Plus className="h-4 w-4" /> New Teacher
-                    </Button>
-                    <ResponsiveModal
-                        open={isCreateOpen}
-                        onOpenChange={setIsCreateOpen}
-                        maxWidth="sm:max-w-2xl md:max-w-4xl"
-                        contentClassName="p-0 overflow-hidden"
-                    >
-                        <TeacherForm
-                            onSubmit={(values: TeacherFormValues, subjects: string[], photoFile?: File) =>
-                                createTeacher.mutate({ values, subjects, photoFile })
-                            }
-                            onCancel={() => setIsCreateOpen(false)}
-                            isSubmitting={createTeacher.isPending}
-                        />
-                    </ResponsiveModal>
-
-                </PermissionGate>
+                {!isReadOnly && (
+                    <PermissionGate resource="teachers" action="create">
+                        <Button
+                            variant="outline"
+                            className="gap-2 h-10 px-3.5 rounded-xl font-semibold border-border/80 hover:bg-muted"
+                            onClick={() => setBulkImportOpen(true)}
+                        >
+                            <Upload className="h-4 w-4" /> Bulk Import
+                        </Button>
+                        <Button
+                            className="gap-2 h-10 px-4 rounded-xl font-semibold shadow-sm"
+                            onClick={() => setIsCreateOpen(true)}
+                        >
+                            <Plus className="h-4 w-4" /> New Teacher
+                        </Button>
+                        <ResponsiveModal
+                            open={isCreateOpen}
+                            onOpenChange={setIsCreateOpen}
+                            maxWidth="sm:max-w-2xl md:max-w-4xl"
+                            contentClassName="p-0 overflow-hidden"
+                        >
+                            <TeacherForm
+                                onSubmit={(values: TeacherFormValues, subjects: string[], photoFile?: File) =>
+                                    createTeacher.mutate({ values, subjects, photoFile })
+                                }
+                                onCancel={() => setIsCreateOpen(false)}
+                                isSubmitting={createTeacher.isPending}
+                            />
+                        </ResponsiveModal>
+                    </PermissionGate>
+                )}
             </PageHeader>
 
             {activeTab === "workload" ? (
@@ -515,7 +534,7 @@ export default function TeachersPage() {
                         emptyTitle="No teachers found"
                         emptyDescription="No teacher profiles match your search filter."
                         emptyIcon={BookOpen}
-                        emptyActionLabel={can("teachers", "create") ? "Add New Teacher" : undefined}
+                        emptyActionLabel={!isReadOnly && can("teachers", "create") ? "Add New Teacher" : undefined}
                         onEmptyAction={() => setIsCreateOpen(true)}
                         renderMobileCard={renderMobileCard}
                     />
@@ -610,6 +629,11 @@ export default function TeachersPage() {
                 cards={generatedIdCardPayload.cards}
                 isLoading={generateTeacherCardsMutation.isPending}
                 documentType="TEACHER_ID_CARD"
+            />
+            <BulkImportDialog
+                open={bulkImportOpen}
+                onOpenChange={setBulkImportOpen}
+                importType="teachers"
             />
         </motion.div>
     );

@@ -2,7 +2,7 @@ import { Op } from 'sequelize';
 import db from '../models/index.js';
 import ApiError from './ApiError.js';
 
-const { Student, User } = db;
+const { Student, ParentStudent } = db;
 
 /**
  * Resolves all accessible student IDs for the authenticated user:
@@ -49,7 +49,15 @@ export const getAccessibleStudentIdsForUser = async (user, userRoles = []) => {
         studentIds.add(directStudent.id);
     }
 
-    // 3. Parent / Guardian lookup (matches guardianEmail or phone)
+    // 3. Explicit ParentStudent links
+    const explicitLinks = await ParentStudent.findAll({
+        where: { parentUserId: user.id },
+        attributes: ['studentId'],
+        raw: true,
+    });
+    explicitLinks.forEach((l) => studentIds.add(l.studentId));
+
+    // 4. Parent / Guardian fallback lookup (matches guardianEmail or phone)
     const guardianFilters = [];
     if (user.email) {
         guardianFilters.push({ guardianEmail: user.email });

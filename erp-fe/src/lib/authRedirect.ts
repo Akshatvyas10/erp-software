@@ -264,7 +264,7 @@ export function resolvePostLoginDestination(
   );
 
   const isStudentOnly =
-    userRoles.includes("student") &&
+    userRoles.some((r: string) => ["student", "parent", "guardian"].includes(r)) &&
     !userRoles.some((r: string) =>
       ["admin", "super_admin", "teacher", "principal", "accountant"].includes(r)
     );

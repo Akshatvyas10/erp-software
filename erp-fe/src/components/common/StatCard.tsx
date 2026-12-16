@@ -62,28 +62,28 @@ export const StatCard: React.FC<StatCardProps> = ({
 
   return (
     <Card className={cn('bg-card border-border/80 shadow-xs hover:shadow-sm transition-all rounded-xl', className)}>
-      <CardContent className="p-5 flex items-center justify-between">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+      <CardContent className="p-3.5 sm:p-5 flex items-center justify-between gap-2.5 sm:gap-3">
+        <div className="space-y-0.5 sm:space-y-1 min-w-0">
+          <p className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             {title}
           </p>
-          <h3 className={cn('text-2xl font-bold tracking-tight', styles.valueColor)}>
+          <h3 className={cn('text-base sm:text-xl xl:text-2xl font-bold tracking-tight break-words', styles.valueColor)}>
             {value}
           </h3>
           {(subtitle || trend) && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-muted-foreground truncate">
               {trend && (
                 <span className={cn('font-medium', trend.isPositive ? 'text-emerald-600' : 'text-destructive')}>
                   {trend.value}
                 </span>
               )}
-              {subtitle && <span>{subtitle}</span>}
+              {subtitle && <span className="truncate">{subtitle}</span>}
             </div>
           )}
         </div>
         {Icon && (
-          <div className={cn('h-11 w-11 rounded-xl flex items-center justify-center shrink-0', styles.iconBg, styles.iconColor)}>
-            <Icon className="w-5 h-5" />
+          <div className={cn('h-9 w-9 sm:h-11 sm:w-11 rounded-xl flex items-center justify-center shrink-0', styles.iconBg, styles.iconColor)}>
+            <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
         )}
       </CardContent>

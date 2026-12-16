@@ -33,9 +33,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { formatSessionMonthRange, getSessionInstallmentHints } from '@/utils/academicSession';
 
 interface CollectionTargetsCardProps {
-  academicYears: Array<{ id: string; name: string; isCurrent: boolean }>;
+  academicYears: Array<{ id: string; name: string; startDate?: string; endDate?: string; isCurrent: boolean }>;
   classrooms: Array<{ id: string; name: string; section?: string; academicClassId?: string }>;
   academicClasses?: Array<{ id: string; name: string }>;
 }
@@ -60,6 +61,9 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
   const [selectedAcademicClass, setSelectedAcademicClass] = useState<string>('ALL');
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
+  const selectedSessionObj =
+    academicYears.find((y) => y.id === selectedAcademicYear) || currentAcademicYear || null;
+
   const handleExportCsv = async () => {
     try {
       setIsExporting(true);
@@ -72,7 +76,8 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Collection_Targets_${selectedAcademicYear || 'Session'}.csv`;
+      const safeSessionName = (selectedSessionObj?.name || selectedAcademicYear || 'Session').replace(/\s+/g, '_');
+      a.download = `Collection_Targets_${safeSessionName}.csv`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -119,18 +124,27 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
                 </Badge>
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Session targets partitioned across installment intervals (15 Jun, 15 Sep, 15 Dec, 15 Mar) with shortfall analysis.
+                {(() => {
+                  const range = formatSessionMonthRange(selectedSessionObj);
+                  const hintLabels = getSessionInstallmentHints(selectedSessionObj, 4)
+                    .map((h) => h.label)
+                    .join(', ');
+                  const sessionPrefix = range ? `${range} targets` : 'Session targets';
+                  return hintLabels
+                    ? `${sessionPrefix} partitioned across installment intervals (${hintLabels}) with shortfall analysis.`
+                    : `${sessionPrefix} partitioned across installment intervals with shortfall analysis.`;
+                })()}
               </p>
             </div>
           </div>
 
           {/* Scope Filters */}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2 lg:flex-wrap w-full xl:w-auto">
             <Select
               value={selectedAcademicYear || currentAcademicYear?.id || ''}
               onValueChange={setSelectedAcademicYear}
             >
-              <SelectTrigger className="h-8 text-xs w-36 bg-background rounded-lg">
+              <SelectTrigger className="h-9 sm:h-8 text-xs w-full sm:w-36 bg-background rounded-lg">
                 <SelectValue placeholder="Academic Session" />
               </SelectTrigger>
               <SelectContent>
@@ -144,7 +158,7 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
 
             {academicClasses.length > 0 && (
               <Select value={selectedAcademicClass} onValueChange={setSelectedAcademicClass}>
-                <SelectTrigger className="h-8 text-xs w-32 bg-background rounded-lg">
+                <SelectTrigger className="h-9 sm:h-8 text-xs w-full sm:w-32 bg-background rounded-lg">
                   <SelectValue placeholder="All Grades" />
                 </SelectTrigger>
                 <SelectContent>
@@ -159,7 +173,7 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
             )}
 
             <Select value={selectedClassroom} onValueChange={setSelectedClassroom}>
-              <SelectTrigger className="h-8 text-xs w-36 bg-background rounded-lg">
+              <SelectTrigger className="h-9 sm:h-8 text-xs w-full sm:w-36 bg-background rounded-lg">
                 <SelectValue placeholder="Classroom" />
               </SelectTrigger>
               <SelectContent>
@@ -177,7 +191,7 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
               size="sm"
               onClick={handleExportCsv}
               disabled={isExporting || isLoading}
-              className="h-8 text-xs gap-1.5 bg-background border-border"
+              className="h-9 sm:h-8 text-xs gap-1.5 bg-background border-border w-full sm:w-auto"
             >
               <Download className="w-3.5 h-3.5" />
               {isExporting ? 'Exporting...' : 'Export CSV'}
@@ -188,13 +202,13 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
 
       <CardContent className="p-4 sm:p-5 space-y-4">
         {/* KPI Session Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="p-3 bg-muted/40 border border-border/80 rounded-xl">
-            <div className="flex items-center justify-between">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="min-w-0 p-3 bg-muted/40 border border-border/80 rounded-xl">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] uppercase font-semibold text-muted-foreground">Session Target</span>
-              <Target className="w-3.5 h-3.5 text-primary" />
+              <Target className="w-3.5 h-3.5 shrink-0 text-primary" />
             </div>
-            <div className="text-lg font-mono font-bold text-foreground mt-1">
+            <div className="text-base sm:text-lg font-mono font-bold text-foreground mt-1 break-words">
               {formatMoney(summary?.totalTarget || 0)}
             </div>
             <span className="text-[10px] text-muted-foreground block mt-0.5">
@@ -202,12 +216,12 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
             </span>
           </div>
 
-          <div className="p-3 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/60 rounded-xl">
-            <div className="flex items-center justify-between">
+          <div className="min-w-0 p-3 bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/60 rounded-xl">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] uppercase font-semibold text-emerald-800 dark:text-emerald-300">Total Collected</span>
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
             </div>
-            <div className="text-lg font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+            <div className="text-base sm:text-lg font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-1 break-words">
               {formatMoney(summary?.totalCollected || 0)}
             </div>
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-medium">
@@ -215,12 +229,12 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
             </span>
           </div>
 
-          <div className="p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/60 rounded-xl">
-            <div className="flex items-center justify-between">
+          <div className="min-w-0 p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/60 rounded-xl">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] uppercase font-semibold text-amber-800 dark:text-amber-300">Pending Shortfall</span>
-              <Clock className="w-3.5 h-3.5 text-amber-600" />
+              <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600" />
             </div>
-            <div className="text-lg font-mono font-bold text-amber-700 dark:text-amber-400 mt-1">
+            <div className="text-base sm:text-lg font-mono font-bold text-amber-700 dark:text-amber-400 mt-1 break-words">
               {formatMoney(summary?.totalPending || 0)}
             </div>
             <span className="text-[10px] text-amber-700/80 dark:text-amber-400/80 block mt-0.5">
@@ -228,12 +242,12 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
             </span>
           </div>
 
-          <div className="p-3 bg-muted/40 border border-border/80 rounded-xl">
-            <div className="flex items-center justify-between">
+          <div className="min-w-0 p-3 bg-muted/40 border border-border/80 rounded-xl">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] uppercase font-semibold text-muted-foreground">Overall Velocity</span>
-              <TrendingUp className="w-3.5 h-3.5 text-primary" />
+              <TrendingUp className="w-3.5 h-3.5 shrink-0 text-primary" />
             </div>
-            <div className="text-lg font-mono font-bold text-foreground mt-1">
+            <div className="text-base sm:text-lg font-mono font-bold text-foreground mt-1 break-words">
               {summary?.overallPercentage || 0}%
             </div>
             <div className="w-full mt-1.5">
@@ -243,7 +257,7 @@ export const CollectionTargetsCard: React.FC<CollectionTargetsCardProps> = ({
         </div>
 
         {/* Intervals Table */}
-        <div className="border border-border/80 rounded-xl overflow-hidden bg-card">
+        <div className="border border-border/80 rounded-xl overflow-x-auto bg-card">
           <Table>
             <TableHeader className="bg-muted/40">
               <TableRow>

@@ -16,6 +16,7 @@
     "test": "node --env-file=.env.example --test tests/**/*.test.js"
   },
   "dependencies": {
+    "archiver": "^8.0.0",
     "bcryptjs": "^2.4.3",
     "bullmq": "^6.5.1",
     "compression": "^1.7.4",
@@ -24,6 +25,7 @@
     "crypto-js": "^4.2.0",
     "date-fns": "^4.4.0",
     "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
     "express": "^4.19.2",
     "express-rate-limit": "^7.3.1",
     "express-validator": "^7.3.2",

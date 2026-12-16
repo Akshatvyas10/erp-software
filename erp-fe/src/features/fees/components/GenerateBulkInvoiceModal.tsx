@@ -38,6 +38,7 @@ import feeApi, {
 } from '../api/feeApi';
 import queryKeys from '@/lib/queryKeys';
 import { DatePicker } from '@/components/common/DatePicker';
+import { getFallbackSessionName } from '@/utils/academicSession';
 import {
   Users,
   CheckCircle2,
@@ -63,7 +64,7 @@ interface GenerateBulkInvoiceModalProps {
   onClose: () => void;
   feeStructures: FeeStructure[];
   classrooms: ClassroomOption[];
-  academicYears: Array<{ id: string; name: string; isCurrent: boolean }>;
+  academicYears: Array<{ id: string; name: string; startDate?: string; endDate?: string; isCurrent: boolean }>;
 }
 
 type FrequencyOption = 'MONTHLY' | 'QUARTERLY' | 'ANNUAL';
@@ -170,6 +171,7 @@ const GenerateBulkInvoiceModalContent: React.FC<GenerateBulkInvoiceModalProps> =
   const suggestedLabels = useMemo(() => {
     const selectedClass = classrooms.find((c) => c.id === classroomId);
     const className = selectedClass ? `${selectedClass.name} (${selectedClass.section})` : 'Class';
+    const selectedYear = academicYears.find((y) => y.id === academicYearId) || currentAcademicYear;
     const now = new Date();
 
     if (frequency === 'MONTHLY') {
@@ -186,14 +188,14 @@ const GenerateBulkInvoiceModalContent: React.FC<GenerateBulkInvoiceModalProps> =
         title: `${className} Tuition - ${quarter}`,
       };
     }
-    const yearName = currentAcademicYear?.name || `${now.getFullYear()}-${now.getFullYear() + 1}`;
+    const yearName = selectedYear?.name || getFallbackSessionName(now);
     return {
       periodLabel: `Annual ${yearName}`,
       title: `${className} Annual Fee (${yearName})`,
     };
-  }, [frequency, classroomId, classrooms, currentAcademicYear]);
+  }, [frequency, classroomId, classrooms, academicYearId, academicYears, currentAcademicYear]);
 
-  const labelKey = `${frequency}__${classroomId}`;
+  const labelKey = `${frequency}__${classroomId}__${academicYearId}`;
   const [labelDraft, setLabelDraft] = useState<{
     key: string;
     periodLabel?: string;

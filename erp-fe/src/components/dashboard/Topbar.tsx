@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { useThemeMode, usePermissions, useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchAcademicYears } from "@/features/school-config/api/academicYearApi";
 import { setActiveAcademicYearId } from "@/store/slices/authSlice";
+import { formatSessionMonthRange } from "@/utils/academicSession";
 
 interface TopbarProps {
     onMobileMenuClick: () => void;
@@ -51,8 +52,9 @@ export default function Topbar({ onMobileMenuClick, isCollapsed, onToggleCollaps
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="lg:hidden text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors"
+                    className="lg:hidden h-11 w-11 text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl transition-colors"
                     onClick={onMobileMenuClick}
+                    aria-label="Open navigation menu"
                 >
                     <Menu className="h-5 w-5" />
                 </Button>
@@ -78,33 +80,51 @@ export default function Topbar({ onMobileMenuClick, isCollapsed, onToggleCollaps
             </div>
 
             {/* Right Section */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
                 {visibleYears.length > 0 && (
                     <Select value={selectedYearId} onValueChange={handleSessionChange}>
-                        <SelectTrigger className="h-9 w-[140px] sm:w-[175px] rounded-xl bg-muted/50 border-border/80 text-xs font-semibold">
+                        <SelectTrigger className="h-10 sm:h-9 w-[124px] sm:w-[175px] rounded-xl bg-muted/50 border-border/80 text-xs font-semibold">
                             <div className="flex items-center gap-1.5 truncate">
                                 <CalendarRange className="h-3.5 w-3.5 text-primary shrink-0" />
                                 <SelectValue placeholder="Session" />
                             </div>
                         </SelectTrigger>
                         <SelectContent>
-                            {visibleYears.map((y) => (
-                                <SelectItem key={y.id} value={y.id} className="text-xs">
-                                    <div className="flex items-center gap-2">
-                                        <span>{y.name}</span>
-                                        {y.isCurrent && (
-                                            <Badge variant="secondary" className="text-[9px] px-1 py-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                                                Active
-                                            </Badge>
-                                        )}
-                                    </div>
-                                </SelectItem>
-                            ))}
+                            {visibleYears.map((y) => {
+                                const rangeLabel = formatSessionMonthRange(y);
+                                return (
+                                    <SelectItem key={y.id} value={y.id} className="text-xs">
+                                        <div className="flex items-center gap-2">
+                                            <span>{y.name}</span>
+                                            {rangeLabel && rangeLabel !== y.name && (
+                                                <span className="text-[10px] text-muted-foreground hidden sm:inline">
+                                                    ({rangeLabel})
+                                                </span>
+                                            )}
+                                            {y.isCurrent && (
+                                                <Badge variant="secondary" className="text-[9px] px-1 py-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                                    Active
+                                                </Badge>
+                                            )}
+                                        </div>
+                                    </SelectItem>
+                                );
+                            })}
                         </SelectContent>
                     </Select>
                 )}
 
-                {/* Search Bar */}
+                {/* Mobile Search Icon */}
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="md:hidden text-muted-foreground hover:text-foreground hover:bg-muted rounded-xl h-10 w-10"
+                    aria-label="Search"
+                >
+                    <Search className="h-5 w-5" />
+                </Button>
+
+                {/* Search Bar (Tablet & Desktop) */}
                 <div className="hidden md:flex relative group">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors pointer-events-none" />
                     <Input

@@ -2,6 +2,7 @@
 
 import { DataTypes } from 'sequelize';
 import sequelize from '../config/database.js';
+import { DISCOUNT_QUOTAS } from '../constants/quotas.js';
 
 const FeeStructureDiscount = sequelize.define('FeeStructureDiscount', {
     id: {
@@ -19,7 +20,7 @@ const FeeStructureDiscount = sequelize.define('FeeStructureDiscount', {
     quota: {
         type: DataTypes.STRING(30),
         allowNull: false,
-        validate: { isIn: [['GENERAL', 'STAFF_CHILD', 'SCHOLARSHIP_HALF', 'SCHOLARSHIP_FULL', 'SIBLING_DISCOUNT', 'RTE', 'OTHER']] },
+        validate: { isIn: [DISCOUNT_QUOTAS] },
     },
     discountType: {
         type: DataTypes.STRING(20),

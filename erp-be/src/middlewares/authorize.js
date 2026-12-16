@@ -54,6 +54,29 @@ export const requireRole = (...roles) => {
 };
 
 /**
+ * requireRoleOrPermission(['admin', 'super_admin'], 'academic_session', 'create')
+ * Allows if the user holds any listed role OR holds the explicit RBAC permission.
+ */
+export const requireRoleOrPermission = (roles = [], resource, action) => {
+    const flattenedRoles = roles.flat().filter(Boolean).map((r) => String(r).toLowerCase());
+    return async (req, res, next) => {
+        if (!req.user) return error(res, 'Authentication required', 401);
+
+        const userRolesLower = (req.userRoles || []).map((r) => String(r).toLowerCase());
+        if (userRolesLower.includes('super_admin') || flattenedRoles.some((r) => userRolesLower.includes(r))) {
+            return next();
+        }
+
+        if (resource && action) {
+            const allowed = await hasPermission(req.user.id, resource, action);
+            if (allowed) return next();
+        }
+
+        return error(res, `Forbidden — missing permission: ${resource}:${action}`, 403);
+    };
+};
+
+/**
  * requireSelf(paramName, overridePermission)
  * User can only access their own resource unless they have the override permission.
  */

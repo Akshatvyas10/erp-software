@@ -31,13 +31,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       )}
     >
       {onSearchChange && (
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted-foreground pointer-events-none" />
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 absolute left-3 top-3 sm:top-2.5 text-muted-foreground pointer-events-none" />
           <Input
             value={searchQuery || ''}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={searchPlaceholder}
-            className="pl-9 h-9 text-xs bg-background"
+            className="pl-9 h-10 sm:h-9 text-xs bg-background"
           />
           {searchQuery && (
             <Button
@@ -54,14 +54,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         </div>
       )}
 
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">{children}</div>}
 
       {hasActiveFilters && onClearFilters && (
         <Button
           variant="ghost"
           size="sm"
           onClick={onClearFilters}
-          className="h-9 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5"
+          className="h-10 sm:h-9 text-xs text-muted-foreground hover:text-foreground gap-1 px-2.5 w-full sm:w-auto"
         >
           <Filter className="w-3.5 h-3.5" />
           Reset Filters

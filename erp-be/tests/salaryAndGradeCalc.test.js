@@ -58,13 +58,13 @@ test('computeGradeAndStatus — default grade scale & absent handling', () => {
     assert.deepEqual(computeGradeAndStatus(95, 100, false, DEFAULT_GRADE_SCALE), {
         marksObtained: 95,
         percentage: 95,
-        grade: 'A+',
+        grade: 'A1',
         status: 'PASSED',
     });
     assert.deepEqual(computeGradeAndStatus(32, 100, false, DEFAULT_GRADE_SCALE), {
         marksObtained: 32,
         percentage: 32,
-        grade: 'F',
+        grade: 'E',
         status: 'FAILED',
     });
     assert.deepEqual(computeGradeAndStatus(null, 100, true, DEFAULT_GRADE_SCALE), {

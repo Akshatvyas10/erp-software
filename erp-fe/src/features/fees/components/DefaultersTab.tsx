@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import feeApi, { type FeeDefaulter } from '../api/feeApi';
 import queryKeys from '@/lib/queryKeys';
 import { usePermissions } from '@/store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
+import { getQuotaLabel } from '@/constants/quotas';
 import { formatMoney, toMoney } from '../utils/moneyUtils';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -48,8 +50,9 @@ export const DefaultersTab: React.FC<DefaultersTabProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canManage = can('fees', 'manage');
-  const canCollect = can('fees', 'collect');
+  const { isReadOnly } = useSessionMode();
+  const canManage = !isReadOnly && can('fees', 'manage');
+  const canCollect = !isReadOnly && can('fees', 'collect');
 
   // Filters
   const [selectedClassroom, setSelectedClassroom] = useState<string>('ALL');
@@ -347,7 +350,7 @@ export const DefaultersTab: React.FC<DefaultersTabProps> = ({
                   </TableCell>
                   <TableCell className="py-2.5">
                     <div className="text-xs font-medium text-foreground">{d.classroomName}</div>
-                    <div className="text-[10px] text-muted-foreground uppercase">{d.feeQuota}</div>
+                    <div className="text-[10px] text-muted-foreground">{getQuotaLabel(d.feeQuota)}</div>
                   </TableCell>
                   <TableCell className="py-2.5">
                     <div className="text-xs text-foreground flex items-center gap-1">

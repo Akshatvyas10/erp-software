@@ -1082,6 +1082,29 @@ export const sendHomeworkAssignedEmail = async (params) => {
 export const sendSalarySlipEmailDirect = async ({
     teacherEmail,
     teacherName,
+    teacherId = '—',
+    employeeNumber = '—',
+    designation = 'Faculty',
+    department = 'General',
+    bankName = '—',
+    bankBranch = '—',
+    accountNumber = '—',
+    ifscCode = '—',
+    paymentStatus = 'PENDING',
+    paymentDate = null,
+    paidFromAccount = null,
+    totalWorkingDays = 0,
+    presentDays = 0,
+    halfDays = 0,
+    leaveDays = 0,
+    absentDays = 0,
+    absentDeduction = 0,
+    unpaidLeaveDeduction = 0,
+    pfDeduction = 0,
+    esiDeduction = 0,
+    professionalTax = 0,
+    tdsDeduction = 0,
+    otherDeductions = 0,
     month,
     year,
     netSalary,
@@ -1091,16 +1114,52 @@ export const sendSalarySlipEmailDirect = async ({
 }) => {
     const ctx = await getSchoolContext();
     const subject = `Salary Slip for ${month}/${year} — ${ctx.schoolName}`;
+    const fmt = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const optionalRow = (label, val) =>
+        Number(val || 0) > 0
+            ? `<tr><td style="padding: 4px 0; color: #475569;">${label}</td><td style="padding: 4px 0; text-align: right; color: #DC2626; font-weight: 600;">-${fmt(val)}</td></tr>`
+            : '';
+
     const contentHtml = `
-      <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">Monthly Salary Slip</h2>
-      <p style="margin: 0 0 16px 0; color: #334155; font-size: 15px; line-height: 1.6;">
+      <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">Monthly Salary Slip (${String(month).padStart(2, '0')}/${year})</h2>
+      <p style="margin: 0 0 16px 0; color: #334155; font-size: 14px; line-height: 1.6;">
         Dear <strong>${teacherName}</strong>,<br/>
-        Please find attached your official salary slip for <strong>${month}/${year}</strong>.
+        Please find your official salary summary below and the PDF copy attached.
       </p>
+
+      <div style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px; margin-bottom: 14px; font-size: 13px; color: #334155;">
+        <div style="margin-bottom: 8px;">
+          <strong style="font-size: 15px; color: #0F172A;">${teacherName}</strong>
+          <span style="float: right; background: #DCFCE7; color: #15803D; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;">${paymentStatus}</span>
+          <div style="color: #64748B; font-size: 12px;">${designation} • ${department}</div>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
+          <tr><td style="padding: 3px 0; color: #64748B;">Teacher ID:</td><td style="padding: 3px 0; font-weight: 600;">${teacherId}</td><td style="padding: 3px 0; color: #64748B;">Emp No:</td><td style="padding: 3px 0; font-weight: 600;">${employeeNumber}</td></tr>
+          <tr><td style="padding: 3px 0; color: #64748B;">Email:</td><td colspan="3" style="padding: 3px 0; font-weight: 600;">${teacherEmail}</td></tr>
+          <tr><td style="padding: 3px 0; color: #64748B;">Bank:</td><td style="padding: 3px 0; font-weight: 600;">${bankName}</td><td style="padding: 3px 0; color: #64748B;">Branch:</td><td style="padding: 3px 0; font-weight: 600;">${bankBranch}</td></tr>
+          <tr><td style="padding: 3px 0; color: #64748B;">Account No:</td><td style="padding: 3px 0; font-weight: 600;">${accountNumber}</td><td style="padding: 3px 0; color: #64748B;">IFSC Code:</td><td style="padding: 3px 0; font-weight: 600;">${ifscCode}</td></tr>
+          ${paymentDate ? `<tr><td style="padding: 3px 0; color: #64748B;">Payment Date:</td><td colspan="3" style="padding: 3px 0; font-weight: 600;">${paymentDate}</td></tr>` : ''}
+          ${paidFromAccount?.bankName ? `<tr><td style="padding: 3px 0; color: #64748B;">Paid From:</td><td colspan="3" style="padding: 3px 0; font-weight: 600;">${paidFromAccount.bankName} (${paidFromAccount.maskedAccountNumber || '****'})${paidFromAccount.ifscCode ? ` • IFSC: ${paidFromAccount.ifscCode}` : ''}</td></tr>` : ''}
+        </table>
+      </div>
+
+      <div style="background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; font-size: 12.5px; color: #334155;">
+        <strong>Attendance:</strong> Working: ${totalWorkingDays} | Present: ${presentDays} | Half: ${halfDays} | Leave: ${leaveDays} | Absent: ${absentDays}
+      </div>
+
       <div style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px; margin-bottom: 16px;">
-        <p style="margin: 0 0 6px 0; font-size: 14px;"><strong>Gross Salary:</strong> Rs. ${Number(grossSalary || 0).toFixed(2)}</p>
-        <p style="margin: 0 0 6px 0; font-size: 14px;"><strong>Total Deductions:</strong> Rs. ${Number(totalDeductions || 0).toFixed(2)}</p>
-        <p style="margin: 0; font-size: 15px; color: #059669;"><strong>Net Payable:</strong> Rs. ${Number(netSalary || 0).toFixed(2)}</p>
+        <table style="width: 100%; border-collapse: collapse; font-size: 13.5px;">
+          <tr><td style="padding: 4px 0; color: #475569;">Gross Earnings</td><td style="padding: 4px 0; text-align: right; color: #059669; font-weight: 600;">${fmt(grossSalary)}</td></tr>
+          ${optionalRow('Absent Deduction', absentDeduction)}
+          ${optionalRow('Unpaid Leave Deduction', unpaidLeaveDeduction)}
+          ${optionalRow('Provident Fund (PF)', pfDeduction)}
+          ${optionalRow('ESI', esiDeduction)}
+          ${optionalRow('Professional Tax (PT)', professionalTax)}
+          ${optionalRow('TDS', tdsDeduction)}
+          ${optionalRow('Other Deductions', otherDeductions)}
+          <tr><td style="padding: 4px 0; color: #475569;">Total Deductions</td><td style="padding: 4px 0; text-align: right; color: #DC2626; font-weight: 600;">-${fmt(totalDeductions)}</td></tr>
+          <tr style="border-top: 1px solid #CBD5E1;"><td style="padding: 8px 0 0 0; font-weight: 700; font-size: 15px; color: #0F172A;">Net Payable</td><td style="padding: 8px 0 0 0; text-align: right; font-weight: 700; font-size: 15px; color: #059669;">${fmt(netSalary)}</td></tr>
+        </table>
       </div>
     `;
     const html = getEmailWrapper(ctx.schoolName, '#059669', contentHtml, ctx);

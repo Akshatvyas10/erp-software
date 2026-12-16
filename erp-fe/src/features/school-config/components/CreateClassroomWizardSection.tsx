@@ -443,13 +443,15 @@ export function CreateClassroomWizardSection() {
                                 <Building className="w-4 h-4 text-primary" />
                                 <h4 className="font-bold text-sm text-foreground">2. Campus Room & Block</h4>
                             </div>
-                            <button
+                            <Button
                                 type="button"
+                                variant="link"
+                                size="sm"
                                 onClick={() => setIsQuickBlockOpen(true)}
-                                className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
+                                className="h-auto p-0 text-xs font-bold gap-1"
                             >
                                 <Plus className="w-3.5 h-3.5" /> New Block
-                            </button>
+                            </Button>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

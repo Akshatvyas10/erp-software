@@ -3,10 +3,13 @@
 import express from 'express';
 const router = express.Router();
 import { body, param, query } from 'express-validator';
+import { STUDENT_FEE_QUOTAS } from '../constants/quotas.js';
 
 import * as studentController from '../controllers/studentController.js';
 const { listStudents, getStudent, getMyStudentProfile,
-    createStudent, updateStudent, deleteStudent, getStudentExamResults, getStudentAttendance, getStudentAcademicHistory, downloadTransferCertificate } = studentController;
+    createStudent, updateStudent, deleteStudent, getStudentExamResults, getStudentAttendance, getStudentAcademicHistory, downloadTransferCertificate,
+    listStudentSiblings, linkStudentSibling, unlinkStudentSibling,
+    createOrLinkParentAccount } = studentController;
 
 
 
@@ -85,7 +88,7 @@ const createStudentValidation = [
         .optional({ checkFalsy: true }).trim().isLength({ max: 1000 }),
     body('feeQuota')
         .optional()
-        .isIn(['REGULAR', 'STAFF_CHILD', 'SCHOLARSHIP_HALF', 'SCHOLARSHIP_FULL']),
+        .isIn(STUDENT_FEE_QUOTAS),
     body('status')
         .optional()
         .isIn(['ACTIVE', 'SUSPENDED', 'GRADUATED', 'TRANSFERRED']),
@@ -134,7 +137,7 @@ const updateStudentValidation = [
     body('medicalNotes').optional({ checkFalsy: true }).trim().isLength({ max: 1000 }),
     body('feeQuota')
         .optional()
-        .isIn(['REGULAR', 'STAFF_CHILD', 'SCHOLARSHIP_HALF', 'SCHOLARSHIP_FULL']),
+        .isIn(STUDENT_FEE_QUOTAS),
     body('status')
         .optional()
         .isIn(['ACTIVE', 'SUSPENDED', 'GRADUATED', 'TRANSFERRED']),
@@ -198,6 +201,43 @@ router.get('/:id/transfer-certificate/pdf',
     [param('id').isUUID()], validate,
     requirePermission('students', 'read'),
     downloadTransferCertificate
+);
+
+// Sibling Linking
+router.get('/:id/siblings',
+    [param('id').isUUID()], validate,
+    requirePermission('students', 'read'),
+    listStudentSiblings
+);
+router.post('/:id/siblings',
+    [
+        param('id').isUUID(),
+        body('siblingId').isUUID().withMessage('Valid siblingId is required'),
+        body('relation').optional({ nullable: true }).isString().trim().isLength({ max: 40 }),
+    ],
+    validate,
+    requirePermission('students', 'update'),
+    linkStudentSibling
+);
+router.delete('/:id/siblings/:siblingId',
+    [param('id').isUUID(), param('siblingId').isUUID()], validate,
+    requirePermission('students', 'update'),
+    unlinkStudentSibling
+);
+
+// Create / Link Parent Portal Login Account
+router.post('/:id/parent-account',
+    [
+        param('id').isUUID(),
+        body('email').isEmail().withMessage('Valid parent email is required'),
+        body('password').optional({ nullable: true }).isString().isLength({ min: 6 }),
+        body('firstName').optional({ nullable: true }).isString().trim().isLength({ max: 80 }),
+        body('lastName').optional({ nullable: true }).isString().trim().isLength({ max: 80 }),
+        body('relationship').optional({ nullable: true }).isString().trim().isLength({ max: 40 }),
+    ],
+    validate,
+    requirePermission('students', 'update'),
+    createOrLinkParentAccount
 );
 
 // Create — multipart/form-data (file upload + text fields)

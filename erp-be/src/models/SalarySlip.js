@@ -35,6 +35,11 @@ const SalarySlip = sequelize.define('SalarySlip', {
     // Deductions
     absentDeduction: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'absent_deduction' },
     unpaidLeaveDeduction: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'unpaid_leave_deduction' },
+    pfDeduction: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'pf_deduction' },
+    esiDeduction: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'esi_deduction' },
+    tdsDeduction: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'tds_deduction' },
+    professionalTax: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'professional_tax' },
+    statutoryBreakdown: { type: DataTypes.JSONB, allowNull: true, defaultValue: {}, field: 'statutory_breakdown' },
     otherDeductions: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'other_deductions' },
     totalDeductions: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'total_deductions' },
     netSalary: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'net_salary' },
@@ -50,6 +55,7 @@ const SalarySlip = sequelize.define('SalarySlip', {
     },
     paymentDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'payment_date' },
     paidBy: { type: DataTypes.UUID, allowNull: true, field: 'paid_by', comment: 'User who marked as paid' },
+    paidFromAccount: { type: DataTypes.JSONB, allowNull: true, defaultValue: null, field: 'paid_from_account' },
 
     remarks: { type: DataTypes.TEXT, allowNull: true },
 

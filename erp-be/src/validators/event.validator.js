@@ -16,6 +16,9 @@ const baseEventSchema = z.object({
     status: z.enum(['DRAFT', 'PUBLISHED', 'CANCELLED']).optional().default('DRAFT'),
     targetAudience: z.enum(['ALL', 'STAFF', 'STUDENTS', 'CLASS']).optional().default('ALL'),
     targetClassId: z.string().uuid().optional().nullable(),
+    sendSms: z.boolean().optional().default(false),
+    sendEmail: z.boolean().optional().default(true),
+    scheduledFor: z.string().datetime().optional().nullable(),
 });
 
 export const createEventSchema = baseEventSchema.refine(
@@ -28,12 +31,16 @@ export const createEventSchema = baseEventSchema.refine(
 export const updateEventSchema = baseEventSchema.partial();
 
 export const bulkGenerateHolidaysSchema = z.object({
-    sessionStartDate: z.string().datetime(),
-    sessionEndDate: z.string().datetime(),
+    academicYearId: z.string().uuid().optional(),
+    sessionStartDate: z.string().trim().min(1).optional(),
+    sessionEndDate: z.string().trim().min(1).optional(),
     saturdayRule: z.enum(['NONE', 'ALL', 'SECOND_FOURTH', 'HALF_DAY']).default('NONE'),
     sundayRule: z.enum(['NONE', 'ALL']).default('ALL'),
 }).refine(
-    data => new Date(data.sessionStartDate) < new Date(data.sessionEndDate), {
+    data => {
+        if (!data.sessionStartDate || !data.sessionEndDate) return true;
+        return new Date(data.sessionStartDate) < new Date(data.sessionEndDate);
+    }, {
         message: "Session end date must be after start date",
         path: ["sessionEndDate"]
     }

@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { ClipboardCheck, CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,7 @@ export interface ClassroomAttendanceTabProps {
 
 export function ClassroomAttendanceTab({ classroomId, canEdit }: ClassroomAttendanceTabProps) {
     const { can } = usePermissions();
+    const { isReadOnly } = useSessionMode();
     const [selectedDate, setSelectedDate] = useState<Date>(new Date());
     const [editOverride, setEditOverride] = useState<{ dateStr: string; value: boolean } | null>(null);
     const dateStr = format(selectedDate, 'yyyy-MM-dd');
@@ -32,7 +34,7 @@ export function ClassroomAttendanceTab({ classroomId, canEdit }: ClassroomAttend
         ? editOverride.value
         : Boolean(existingAttendance && existingAttendance.length === 0);
     const setIsEditing = (value: boolean) => setEditOverride({ dateStr, value });
-    const isAllowedToEdit = canEdit || (hasAttendance ? can("attendance", "update") : can("attendance", "create"));
+    const isAllowedToEdit = !isReadOnly && (canEdit || (hasAttendance ? can("attendance", "update") : can("attendance", "create")));
 
     return (
         <div className="space-y-4">

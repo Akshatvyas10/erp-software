@@ -5,7 +5,7 @@ import {
     School, Search, Plus, RefreshCw,
     Users, BookText, Sparkles,
     Calendar, AlertTriangle, GraduationCap,
-    DoorOpen, X, CheckCircle2
+    DoorOpen, X, CheckCircle2, Settings
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -20,6 +20,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+    DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+    DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel,
     AlertDialogContent, AlertDialogDescription,
@@ -106,7 +110,7 @@ export default function ClassroomList() {
 
     const isWizardOpen =
         wizardOverride ??
-        Boolean(setupStatus && !setupStatus.isInitialized && can("classrooms", "create"));
+        Boolean(!isReadOnly && setupStatus && !setupStatus.isInitialized && can("classrooms", "create"));
     const setIsWizardOpen = (open: boolean) => setWizardOverride(open);
 
     // 2. Fetch Departments for filter
@@ -293,8 +297,8 @@ export default function ClassroomList() {
             <div className="relative rounded-2xl sm:rounded-3xl border border-primary/20 bg-gradient-to-br from-card via-card to-primary/[0.08] dark:from-card dark:via-purple-950/20 dark:to-primary/[0.08] p-4 sm:p-7 shadow-xs overflow-hidden">
                 <School className="absolute -right-6 -bottom-6 w-36 sm:w-44 h-36 sm:h-44 text-primary/[0.04] pointer-events-none" />
 
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-5">
-                    <div className="space-y-1 sm:space-y-1.5">
+                <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-5">
+                    <div className="space-y-1 sm:space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2.5 sm:gap-3">
                             <div className="p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-primary text-primary-foreground shadow-md shadow-primary/25 shrink-0">
                                 <School className="h-5 w-5 sm:h-6 sm:w-6" />
@@ -315,81 +319,80 @@ export default function ClassroomList() {
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 justify-start sm:justify-end shrink-0">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8 sm:h-9 sm:w-9 border-border/80 bg-background hover:bg-muted rounded-lg sm:rounded-xl shadow-2xs"
-                            onClick={() => refetch()}
-                            disabled={isFetching}
-                            title="Refresh Directory"
-                        >
-                            <RefreshCw className={cn("h-3.5 w-3.5 sm:h-4 sm:w-4 text-muted-foreground", isFetching && "animate-spin text-primary")} />
-                        </Button>
-
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-1 sm:gap-1.5 h-8 sm:h-9 text-[11px] sm:text-xs rounded-lg sm:rounded-xl font-bold border-border/80 text-foreground hover:bg-muted shadow-2xs"
-                            onClick={() => navigate("/dashboard/subjects")}
-                        >
-                            <BookText className="h-3.5 w-3.5 text-primary" /> Master Subjects
-                        </Button>
-
-                        <PermissionGate permission={PERMISSIONS.CLASSROOMS.MANAGE}>
-                            {/* Academic Year Promotion Wizard */}
+                    {/* Compact action bar with Settings dropdown (all screen sizes) */}
+                    <div className="flex items-center gap-2 justify-between sm:justify-end shrink-0">
+                        <div className="flex items-center gap-2">
                             <Button
                                 variant="outline"
-                                size="sm"
-                                onClick={() => setIsPromotionRulesOpen(true)}
-                                className="gap-1 sm:gap-1.5 h-8 sm:h-9 text-[11px] sm:text-xs rounded-lg sm:rounded-xl font-bold border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 shadow-2xs"
+                                size="icon"
+                                className="h-10 w-10 border-border/80 bg-background hover:bg-muted rounded-xl shadow-2xs"
+                                onClick={() => refetch()}
+                                disabled={isFetching}
+                                title="Refresh Directory"
+                                aria-label="Refresh Directory"
                             >
-                                <Sparkles className="w-3.5 h-3.5" /> Promotion Rules
+                                <RefreshCw className={cn("h-4 w-4 text-muted-foreground", isFetching && "animate-spin text-primary")} />
                             </Button>
 
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setIsPromotionWizardOpen(true)}
-                                className="gap-1 sm:gap-1.5 h-8 sm:h-9 text-[11px] sm:text-xs rounded-lg sm:rounded-xl font-bold border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 shadow-2xs"
-                            >
-                                <GraduationCap className="w-3.5 h-3.5" /> Promotion Wizard
-                            </Button>
-                        </PermissionGate>
+                            {!isReadOnly && (
+                                <PermissionGate permission={PERMISSIONS.CLASSROOMS.CREATE}>
+                                    <Button
+                                        variant="default"
+                                        size="sm"
+                                        onClick={() => handleOpenAddSection()}
+                                        className="gap-1.5 h-10 text-xs rounded-xl font-bold shadow-md shadow-primary/20 bg-primary text-primary-foreground hover:bg-primary/90"
+                                    >
+                                        <Plus className="w-3.5 h-3.5" /> New Section
+                                    </Button>
+                                </PermissionGate>
+                            )}
+                        </div>
 
-                        {!isReadOnly && (
-                        <PermissionGate permission={PERMISSIONS.CLASSROOMS.CREATE}>
-                            {/* Setup Wizard */}
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setIsWizardOpen(true)}
-                                className="gap-1 sm:gap-1.5 h-8 sm:h-9 text-[11px] sm:text-xs rounded-lg sm:rounded-xl font-bold border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 shadow-2xs"
-                            >
-                                <Sparkles className="w-3.5 h-3.5" /> Setup Wizard
-                            </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    className="h-10 w-10 border-border/80 bg-background hover:bg-muted rounded-xl shadow-2xs"
+                                    aria-label="Directory Actions"
+                                    title="Directory Actions"
+                                >
+                                    <Settings className="h-4 w-4 text-foreground" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52 rounded-xl">
+                                <DropdownMenuItem onClick={() => navigate("/dashboard/subjects")} className="gap-2 text-xs font-semibold cursor-pointer py-2.5">
+                                    <BookText className="h-4 w-4 text-primary" /> Master Subjects
+                                </DropdownMenuItem>
 
-                            {/* Add Single Class */}
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setIsCreateClassOpen(true)}
-                                className="gap-1 sm:gap-1.5 h-8 sm:h-9 text-[11px] sm:text-xs rounded-lg sm:rounded-xl font-bold border-border/80 text-foreground hover:bg-muted shadow-2xs"
-                            >
-                                <Plus className="w-3.5 h-3.5" /> New Class
-                            </Button>
+                                {!isReadOnly && (
+                                    <PermissionGate permission={PERMISSIONS.CLASSROOMS.MANAGE}>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={() => setIsPromotionRulesOpen(true)} className="gap-2 text-xs font-semibold cursor-pointer py-2.5 text-amber-700 dark:text-amber-300">
+                                            <Sparkles className="w-4 h-4" /> Promotion Rules
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => setIsPromotionWizardOpen(true)} className="gap-2 text-xs font-semibold cursor-pointer py-2.5 text-purple-700 dark:text-purple-300">
+                                            <GraduationCap className="w-4 h-4" /> Promotion Wizard
+                                        </DropdownMenuItem>
+                                    </PermissionGate>
+                                )}
 
-                            {/* Add Section */}
-                            <Button
-                                variant="default"
-                                size="sm"
-                                onClick={() => handleOpenAddSection()}
-                                className="gap-1 sm:gap-1.5 h-8 sm:h-9 text-[11px] sm:text-xs rounded-lg sm:rounded-xl font-bold shadow-md shadow-primary/20 bg-primary text-primary-foreground hover:bg-primary/90 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                            >
-                                <Plus className="w-3.5 h-3.5" /> New Section
-                            </Button>
-                        </PermissionGate>
-                        )}
+                                {!isReadOnly && (
+                                    <PermissionGate permission={PERMISSIONS.CLASSROOMS.CREATE}>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem onClick={() => setIsWizardOpen(true)} className="gap-2 text-xs font-semibold cursor-pointer py-2.5 text-primary">
+                                            <Sparkles className="w-4 h-4" /> Setup Wizard
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => setIsCreateClassOpen(true)} className="gap-2 text-xs font-semibold cursor-pointer py-2.5">
+                                            <Plus className="w-4 h-4" /> New Class
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => handleOpenAddSection()} className="gap-2 text-xs font-semibold cursor-pointer py-2.5">
+                                            <Plus className="w-4 h-4" /> New Section
+                                        </DropdownMenuItem>
+                                    </PermissionGate>
+                                )}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 </div>
             </div>
@@ -535,7 +538,7 @@ export default function ClassroomList() {
                             placeholder="Search class by name, code, or section..."
                             value={search}
                             onChange={e => setSearch(e.target.value)}
-                            className="pl-9 sm:pl-10 pr-8 sm:pr-9 h-9 sm:h-10 border-border/60 bg-muted/30 rounded-lg sm:rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary"
+                            className="pl-9 sm:pl-10 pr-8 sm:pr-9 h-10 border-border/60 bg-muted/30 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary"
                         />
                         {search && (
                             <button
@@ -601,7 +604,7 @@ export default function ClassroomList() {
                         <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:items-center">
                             {/* Department Filter Select */}
                             <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
-                                <SelectTrigger className="h-9 sm:h-10 w-full sm:w-44 border-border/70 bg-muted/30 rounded-lg sm:rounded-xl text-xs font-semibold">
+                                <SelectTrigger className="h-10 w-full sm:w-44 border-border/70 bg-muted/30 rounded-xl text-xs font-semibold">
                                     <SelectValue placeholder="All Departments" />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
@@ -614,7 +617,7 @@ export default function ClassroomList() {
 
                             {/* Status Select */}
                             <Select value={statusFilter} onValueChange={setStatusFilter}>
-                                <SelectTrigger className="h-9 sm:h-10 w-full sm:w-36 border-border/70 bg-muted/30 rounded-lg sm:rounded-xl text-xs font-semibold">
+                                <SelectTrigger className="h-10 w-full sm:w-36 border-border/70 bg-muted/30 rounded-xl text-xs font-semibold">
                                     <SelectValue placeholder="All Statuses" />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl">
@@ -719,9 +722,9 @@ export default function ClassroomList() {
                             <ClassGroupCard
                                 key={cls.id}
                                 academicClass={cls}
-                                canCreate={can("classrooms", "create")}
-                                canEdit={can("classrooms", "update") || isDeptIncharge}
-                                canDelete={can("classrooms", "delete")}
+                                canCreate={!isReadOnly && can("classrooms", "create")}
+                                canEdit={!isReadOnly && (can("classrooms", "update") || isDeptIncharge)}
+                                canDelete={!isReadOnly && can("classrooms", "delete")}
                                 onAddSection={handleOpenAddSection}
                                 onEditClass={(cls) => {
                                     setClassToEdit(cls);

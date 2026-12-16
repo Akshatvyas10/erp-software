@@ -43,6 +43,7 @@ const HomeworkDetailsPage = lazy(() => import("./pages/dashboard/HomeworkDetails
 const CalendarPage = lazy(() => import("./pages/dashboard/CalendarPage"));
 const TeacherLeavesHubPage = lazy(() => import("./pages/dashboard/leaves/TeacherLeavesHubPage"));
 const StudentLeavesApprovalPage = lazy(() => import("./pages/dashboard/StudentLeavesApprovalPage"));
+const ReportsHubPage = lazy(() => import("./pages/dashboard/ReportsHubPage"));
 const SalaryHubPage = lazy(() => import("./pages/dashboard/SalaryHubPage"));
 const StaffAttendancePage = lazy(() => import("./pages/dashboard/StaffAttendancePage"));
 const FeesHubPage = lazy(() => import("./pages/dashboard/FeesHubPage"));
@@ -123,6 +124,7 @@ function App() {
                 {/* Public — redirect to dashboard if already logged in */}
                 <Route element={<PublicRoute />}>
                     <Route path="/login" element={<Login />} />
+                    <Route path="/parent-login" element={<Login defaultMode="parent" />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />
                     <Route path="/reset-password" element={<ResetPassword />} />
                     <Route path="/request-access" element={<RequestAccess />} />
@@ -416,6 +418,18 @@ function App() {
                         <Route
                             path="/fees/management"
                             element={<Navigate to="/dashboard/fees" replace />}
+                        />
+
+                        {/* Reports & Analytics Hub */}
+                        <Route
+                            path="/dashboard/reports"
+                            element={
+                                <PermissionRoute resource="fees" action="read">
+                                    <Suspense fallback={<PageLoader />}>
+                                        <ReportsHubPage />
+                                    </Suspense>
+                                </PermissionRoute>
+                            }
                         />
                     </Route>
 

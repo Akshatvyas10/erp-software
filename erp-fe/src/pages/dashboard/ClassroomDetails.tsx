@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePermissions } from "@/store/hooks";
+import { useSessionMode } from "@/hooks/useSessionMode";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -104,6 +105,7 @@ export default function ClassroomDetails() {
     };
 
     const scope = useClassroomScope(classroom);
+    const { isReadOnly: isSessionReadOnly } = useSessionMode();
     const isClassTeacher = scope.isClassTeacher;
     const canEdit = scope.canEditClassroom;
     const enrollments = useMemo(() => (classroom?.enrollments ?? []) as ClassroomEnrollment[], [classroom?.enrollments]);
@@ -666,7 +668,7 @@ export default function ClassroomDetails() {
                                     classroomId={classroom.id}
                                     enrollments={enrollments}
                                     subjects={subjects}
-                                    canEdit={can("exams", "manage") || isClassTeacher || scope.isDepartmentIncharge || scope.isSuperAdmin}
+                                    canEdit={!isSessionReadOnly && (can("exams", "manage") || isClassTeacher || scope.isDepartmentIncharge || scope.isSuperAdmin)}
                                     classTeacherId={classroom.classTeacherId || undefined}
                                 />
                             </CardContent>
@@ -686,7 +688,7 @@ export default function ClassroomDetails() {
                             <CardContent className="p-4 sm:p-6">
                                 <ClassroomAttendanceTab
                                     classroomId={classroom.id}
-                                    canEdit={can("attendance", "update") || can("attendance", "create") || isClassTeacher || scope.isDepartmentIncharge || scope.isSuperAdmin}
+                                    canEdit={!isSessionReadOnly && (can("attendance", "update") || can("attendance", "create") || isClassTeacher || scope.isDepartmentIncharge || scope.isSuperAdmin)}
                                 />
                             </CardContent>
                         </Card>
@@ -708,7 +710,7 @@ export default function ClassroomDetails() {
                                     classroomName={`${classNameDisplay} - Section ${classroom.section}`}
                                     enrollments={enrollments}
                                     canCreateRemark={scope.canCreateRemark}
-                                    canManageRemarks={scope.isSuperAdmin || scope.isClassTeacher}
+                                    canManageRemarks={!isSessionReadOnly && (scope.isSuperAdmin || scope.isClassTeacher)}
                                 />
                             </CardContent>
                         </Card>

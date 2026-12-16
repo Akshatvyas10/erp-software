@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DISCOUNT_QUOTAS } from '../constants/quotas.js';
 
 export const feeHeadSchema = z.object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(100),
@@ -25,7 +26,7 @@ export const feeStructureItemSchema = z.object({
 });
 
 export const feeStructureDiscountSchema = z.object({
-    quota: z.enum(['GENERAL', 'STAFF_CHILD', 'SCHOLARSHIP_HALF', 'SCHOLARSHIP_FULL', 'SIBLING_DISCOUNT', 'RTE', 'OTHER']),
+    quota: z.enum(DISCOUNT_QUOTAS),
     discountType: z.enum(['PERCENTAGE', 'FIXED_AMOUNT']).default('PERCENTAGE'),
     discountValue: z.number().min(0, 'Discount must be >= 0'),
     scope: z.enum(['ALL_HEADS', 'SPECIFIC_HEADS']).default('ALL_HEADS'),

@@ -21,7 +21,7 @@ export interface SessionModeResult {
   canActivateSession: boolean;
   isActivating: boolean;
   switchToCurrentSession: () => void;
-  activateSelectedSession: () => void;
+  activateSelectedSession: (creds: { identifier: string; password: string }) => void;
 }
 
 /**
@@ -72,7 +72,8 @@ export function useSessionMode(): SessionModeResult {
   }, [selectedSession]);
 
   const activateMutation = useMutation({
-    mutationFn: activateAcademicYear,
+    mutationFn: ({ id, creds }: { id: string; creds: { identifier: string; password: string } }) =>
+      activateAcademicYear(id, creds),
     onSuccess: (updated) => {
       dispatch(setActiveAcademicYearId(updated.id));
       queryClient.invalidateQueries({ queryKey: ["academic-years"] });
@@ -91,10 +92,13 @@ export function useSessionMode(): SessionModeResult {
     queryClient.invalidateQueries();
   }, [currentSession, dispatch, queryClient]);
 
-  const activateSelectedSession = useCallback(() => {
-    if (!selectedSession || selectedSession.isCurrent) return;
-    activateMutation.mutate(selectedSession.id);
-  }, [selectedSession, activateMutation]);
+  const activateSelectedSession = useCallback(
+    (creds: { identifier: string; password: string }) => {
+      if (!selectedSession || selectedSession.isCurrent) return;
+      activateMutation.mutate({ id: selectedSession.id, creds });
+    },
+    [selectedSession, activateMutation]
+  );
 
   return {
     selectedSession,

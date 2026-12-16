@@ -22,9 +22,13 @@ const serviceError = (message, statusCode) => {
  */
 export const getActiveGradeScale = async (transaction = null) => {
     const cfg = await SchoolConfig.findOne({ attributes: ['gradeScale'], transaction });
-    return Array.isArray(cfg?.gradeScale) && cfg.gradeScale.length > 0
-        ? cfg.gradeScale
-        : DEFAULT_GRADE_SCALE;
+    if (Array.isArray(cfg?.gradeScale) && cfg.gradeScale.length > 0) {
+        return cfg.gradeScale;
+    }
+    if (cfg?.gradeScale && Array.isArray(cfg.gradeScale.bands) && cfg.gradeScale.bands.length > 0) {
+        return cfg.gradeScale;
+    }
+    return DEFAULT_GRADE_SCALE;
 };
 
 /**

@@ -7,8 +7,10 @@ import db from '../models/index.js';
 import { success, error } from '../utils/apiResponse.js';
 import logger from '../utils/logger.js';
 import { ExamScheduleAutomationService } from '../services/examScheduleAutomationService.js';
+import { notifyExamPublished } from '../services/notification.service.js';
 import { recordAuditLog } from '../services/audit.service.js';
 import { generateReportCardPdfStream } from '../utils/reportCardPdf.js';
+import { generateAdmitCardPdfStream } from '../utils/admitCardPdf.js';
 import { streamPdfResponse } from '../utils/pdfStreamHelper.js';
 import { assertStudentOwnership } from '../utils/studentOwnership.js';
 import { computeGradeAndStatus, DEFAULT_GRADE_SCALE } from '../utils/gradeScale.js';
@@ -22,7 +24,7 @@ import {
     getReportCardPdfDataService,
 } from '../services/exam.service.js';
 
-const { ExamSchedule, Exam, ExamResult, Subject, Student, User, CalendarEvent, Classroom, ClassroomSubject, SchoolConfig, sequelize } = db;
+const { ExamSchedule, Exam, ExamResult, Subject, Student, User, CalendarEvent, Classroom, ClassroomSubject, ClassroomStudent, SchoolConfig, CoScholasticAssessment, sequelize } = db;
 
 const studentAccount = {
     model: User, as: 'account',
@@ -216,6 +218,19 @@ export const createExam = async (req, res, next) => {
             return error(res, `Cannot set exam on a holiday: ${holidays[0].title}`, 400);
         }
 
+        // Exam Clash Detection: prevent scheduling two exams on the same date for the same classroom
+        const clash = await Exam.findOne({
+            where: { classroomId, date },
+            include: [{ model: Subject, as: 'subject', attributes: ['name', 'code'] }],
+        });
+        if (clash) {
+            return error(
+                res,
+                `Exam date clash detected: "${clash.subject?.name || 'Another subject'}" is already scheduled on ${date} for this classroom.`,
+                409
+            );
+        }
+
         const exam = await Exam.create({ examScheduleId, date, maxMarks, status, classroomId, subjectId });
         return success(res, { exam }, 'Exam created successfully', 201);
     } catch (err) { next(err); }
@@ -248,6 +263,22 @@ export const updateExam = async (req, res, next) => {
                 }
             });
             if (holidays.length > 0) return error(res, `Cannot set exam on a holiday: ${holidays[0].title}`, 400);
+
+            const clash = await Exam.findOne({
+                where: {
+                    classroomId: exam.classroomId,
+                    date,
+                    id: { [Op.ne]: exam.id },
+                },
+                include: [{ model: Subject, as: 'subject', attributes: ['name', 'code'] }],
+            });
+            if (clash) {
+                return error(
+                    res,
+                    `Exam date clash detected: "${clash.subject?.name || 'Another subject'}" is already scheduled on ${date} for this classroom.`,
+                    409
+                );
+            }
         }
 
         await exam.update({ date, maxMarks, status });
@@ -331,6 +362,34 @@ export const publishResults = async (req, res, next) => {
         const { notifyUsers } = req.body;
         if (notifyUsers !== false) {
             logger.info(`[Notification] Results published for Exam ID: ${exam.id}. Notifying students and parents...`);
+            db.ClassroomStudent.findAll({
+                where: { classroomId: exam.classroomId },
+                include: [
+                    {
+                        model: db.Student,
+                        as: 'student',
+                        attributes: ['id', 'guardianEmail', 'guardianPhone'],
+                        include: [{ model: db.User, as: 'account', attributes: ['firstName', 'lastName', 'email', 'phone'] }],
+                    },
+                ],
+            })
+                .then((enrollments) => {
+                    for (const enr of enrollments) {
+                        const stu = enr.student;
+                        if (!stu) continue;
+                        const stuName = stu.account
+                            ? `${stu.account.firstName || ''} ${stu.account.lastName || ''}`.trim() || 'Student'
+                            : 'Student';
+                        notifyExamPublished({
+                            parentEmail: stu.guardianEmail || stu.account?.email || null,
+                            parentPhone: stu.guardianPhone || stu.account?.phone || null,
+                            studentName: stuName,
+                            examName: exam.name || 'Exam',
+                            status: 'RESULTS PUBLISHED',
+                        }).catch((e) => logger.warn(`[ExamPublish] Notify failed: ${e.message}`));
+                    }
+                })
+                .catch((e) => logger.warn(`[ExamPublish] Failed loading enrollments: ${e.message}`));
         }
         return success(res, { exam }, 'Results published successfully');
     } catch (err) {
@@ -364,7 +423,11 @@ export const downloadReportCardPdf = async (req, res, next) => {
             user: req.user,
             userRoles: req.userRoles,
         });
-        const doc = generateReportCardPdfStream(pdfData);
+        const coScholastic = await CoScholasticAssessment.findOne({
+            where: { examScheduleId: scheduleId, studentId },
+            raw: true,
+        });
+        const doc = generateReportCardPdfStream({ ...pdfData, coScholastic });
         const safeFileName = `ReportCard_${pdfData.student.admissionNumber || studentId}.pdf`;
         return streamPdfResponse(req, res, doc, safeFileName);
     } catch (err) {
@@ -406,4 +469,154 @@ export const importExamResultsCsv = async (req, res, next) => {
         if (err.statusCode) return error(res, err.message, err.statusCode);
         next(err);
     }
+};
+
+// ── GET /api/exams/schedules/:scheduleId/admit-card/:studentId/pdf ───────────
+export const downloadAdmitCardPdf = async (req, res, next) => {
+    try {
+        const { scheduleId, studentId } = req.params;
+        await assertStudentOwnership(req.user, studentId, req.userRoles);
+
+        const schedule = await ExamSchedule.findByPk(scheduleId, {
+            include: [
+                { model: Classroom, as: 'classroom', attributes: ['id', 'name', 'section'] },
+                { model: Exam, as: 'exams', include: [{ model: Subject, as: 'subject', attributes: ['name', 'code'] }] },
+            ],
+        });
+        if (!schedule) return error(res, 'Exam schedule not found', 404);
+
+        const enrollment = await ClassroomStudent.findOne({
+            where: { classroomId: schedule.classroomId, studentId },
+            include: [{
+                model: Student,
+                as: 'student',
+                attributes: ['id', 'studentId', 'admissionNumber', 'guardianName'],
+                include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName'] }],
+            }],
+        });
+        if (!enrollment?.student) return error(res, 'Student enrollment not found for this schedule', 404);
+
+        const cfg = await SchoolConfig.findOne({ attributes: ['schoolName'] });
+        const stu = enrollment.student;
+        const doc = generateAdmitCardPdfStream({
+            schoolName: cfg?.schoolName || 'School ERP',
+            schedule,
+            classroom: schedule.classroom,
+            exams: schedule.exams || [],
+            students: [{
+                id: stu.id,
+                studentId: stu.studentId,
+                admissionNumber: stu.admissionNumber,
+                guardianName: stu.guardianName,
+                rollNumber: enrollment.rollNumber,
+                fullName: `${stu.account?.firstName || ''} ${stu.account?.lastName || ''}`.trim() || 'Student',
+            }],
+        });
+
+        return streamPdfResponse(req, res, doc, `AdmitCard_${stu.admissionNumber || studentId}.pdf`);
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
+
+// ── GET /api/exams/schedules/:scheduleId/admit-cards/bulk-pdf ────────────────
+export const downloadBulkAdmitCardsPdf = async (req, res, next) => {
+    try {
+        const { scheduleId } = req.params;
+        const schedule = await ExamSchedule.findByPk(scheduleId, {
+            include: [
+                { model: Classroom, as: 'classroom', attributes: ['id', 'name', 'section'] },
+                { model: Exam, as: 'exams', include: [{ model: Subject, as: 'subject', attributes: ['name', 'code'] }] },
+            ],
+        });
+        if (!schedule) return error(res, 'Exam schedule not found', 404);
+
+        const enrollments = await ClassroomStudent.findAll({
+            where: { classroomId: schedule.classroomId },
+            include: [{
+                model: Student,
+                as: 'student',
+                attributes: ['id', 'studentId', 'admissionNumber', 'guardianName'],
+                include: [{ model: User, as: 'account', attributes: ['firstName', 'lastName'] }],
+            }],
+            order: [['rollNumber', 'ASC']],
+        });
+
+        const cfg = await SchoolConfig.findOne({ attributes: ['schoolName'] });
+        const students = enrollments
+            .filter((e) => e.student)
+            .map((e) => ({
+                id: e.student.id,
+                studentId: e.student.studentId,
+                admissionNumber: e.student.admissionNumber,
+                guardianName: e.student.guardianName,
+                rollNumber: e.rollNumber,
+                fullName: `${e.student.account?.firstName || ''} ${e.student.account?.lastName || ''}`.trim() || 'Student',
+            }));
+
+        const doc = generateAdmitCardPdfStream({
+            schoolName: cfg?.schoolName || 'School ERP',
+            schedule,
+            classroom: schedule.classroom,
+            exams: schedule.exams || [],
+            students,
+        });
+
+        const safeName = String(schedule.name || 'Schedule').replace(/[^a-zA-Z0-9_-]/g, '_');
+        return streamPdfResponse(req, res, doc, `Bulk_AdmitCards_${safeName}.pdf`);
+    } catch (err) {
+        next(err);
+    }
+};
+
+// ── GET /api/exams/schedules/:id/co-scholastic ───────────────────────────────
+export const getCoScholasticAssessments = async (req, res, next) => {
+    try {
+        const assessments = await CoScholasticAssessment.findAll({
+            where: { examScheduleId: req.params.id },
+            raw: true,
+        });
+        return success(res, { assessments });
+    } catch (err) { next(err); }
+};
+
+// ── PUT /api/exams/schedules/:id/co-scholastic ───────────────────────────────
+export const upsertCoScholasticAssessments = async (req, res, next) => {
+    try {
+        const examScheduleId = req.params.id;
+        const schedule = await ExamSchedule.findByPk(examScheduleId);
+        if (!schedule) return error(res, 'Exam schedule not found', 404);
+
+        const entries = req.body.entries || [];
+        await db.sequelize.transaction(async (t) => {
+            for (const entry of entries) {
+                await CoScholasticAssessment.upsert(
+                    {
+                        examScheduleId,
+                        studentId: entry.studentId,
+                        workEducation: entry.workEducation || 'A',
+                        artEducation: entry.artEducation || 'A',
+                        healthPhysical: entry.healthPhysical || 'A',
+                        discipline: entry.discipline || 'A',
+                        attitudeValues: entry.attitudeValues || 'A',
+                        teacherRemarks: entry.teacherRemarks || null,
+                        updatedBy: req.user?.id || null,
+                    },
+                    { transaction: t }
+                );
+            }
+            await recordAuditLog({
+                actorUserId: req.user?.id,
+                action: 'EXAM_CO_SCHOLASTIC_UPDATED',
+                entityType: 'ExamSchedule',
+                entityId: examScheduleId,
+                summary: { count: entries.length },
+                req,
+                transaction: t,
+            });
+        });
+
+        return success(res, { count: entries.length }, 'Co-Scholastic (CCE) grades saved');
+    } catch (err) { next(err); }
 };

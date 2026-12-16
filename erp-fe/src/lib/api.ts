@@ -19,6 +19,8 @@ api.interceptors.request.use((config) => {
     const activeAcademicYearId = state.auth?.activeAcademicYearId;
     if (token) config.headers.Authorization = `Bearer ${token}`;
     if (activeAcademicYearId) config.headers["x-academic-year-id"] = activeAcademicYearId;
+    const activeChildId = typeof window !== "undefined" ? localStorage.getItem("erp_active_child_id") : null;
+    if (activeChildId) config.headers["x-child-student-id"] = activeChildId;
     return config;
 });
 

@@ -37,9 +37,14 @@ import {
   Calendar,
   BellRing,
   RotateCcw,
+  CheckCircle2,
+  Clock,
+  IndianRupee,
+  GraduationCap,
 } from 'lucide-react';
 import { formatMoney, toMoney } from '../utils/moneyUtils';
 import { usePermissions } from '@/store/hooks';
+import { useSessionMode } from '@/hooks/useSessionMode';
 
 interface StudentLedgerDrawerProps {
   studentId: string | null;
@@ -56,7 +61,8 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canAdjust = can('fees', 'adjust');
+  const { isReadOnly } = useSessionMode();
+  const canAdjust = !isReadOnly && can('fees', 'adjust');
   const [selectedPaymentDetail, setSelectedPaymentDetail] = useState<FeePayment | null>(null);
   const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
   const [reversalReason, setReversalReason] = useState<string>('');
@@ -217,30 +223,34 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
       <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
         <SheetContent
           side="right"
-          className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background"
+          className="w-full max-w-none data-[side=right]:w-full data-[side=right]:sm:max-w-xl data-[side=right]:md:max-w-2xl p-0 flex flex-col h-full bg-white dark:bg-card text-foreground border-l border-border shadow-2xl gap-0"
         >
           {/* Header */}
-          <SheetHeader className="p-4 sm:p-5 border-b border-border bg-card shrink-0 pr-12">
-            <div className="flex items-start gap-3">
-              <div className="p-2 sm:p-2.5 rounded-xl bg-primary/10 text-primary shrink-0 mt-0.5">
+          <SheetHeader className="px-4 py-4 sm:px-6 sm:py-5 border-b border-border/80 bg-white dark:bg-card shrink-0 pr-12 sm:pr-14 text-left">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/10 text-primary border border-primary/15 flex items-center justify-center shrink-0">
                 <UserCheck className="w-5 h-5" />
               </div>
-              <div className="min-w-0 flex-1">
-                <SheetTitle className="text-base sm:text-lg font-bold text-foreground truncate">
+              <div className="min-w-0 flex-1 space-y-1">
+                <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
                   Student Fee Ledger
+                </span>
+                <SheetTitle className="text-base sm:text-lg font-bold text-foreground truncate leading-snug">
+                  {studentFullName}
                 </SheetTitle>
-                <SheetDescription className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-semibold text-foreground text-xs sm:text-sm">
-                    {studentFullName}
-                  </span>
+                <SheetDescription className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 pt-0.5">
                   {student?.admissionNumber && (
-                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-mono">
+                    <Badge
+                      variant="secondary"
+                      className="text-[10px] sm:text-[11px] px-2 py-0.5 font-mono font-semibold bg-slate-100 dark:bg-muted text-foreground border border-border/70 rounded-md"
+                    >
                       Adm: {student.admissionNumber}
                     </Badge>
                   )}
                   {student?.classroom && (
-                    <span className="text-[11px] text-muted-foreground">
-                      • {student.classroom.name} ({student.classroom.section})
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground bg-slate-50 dark:bg-muted/40 px-2 py-0.5 rounded-md border border-border/60">
+                      <GraduationCap className="w-3 h-3 text-muted-foreground/80 shrink-0" />
+                      {student.classroom.name} ({student.classroom.section})
                     </span>
                   )}
                 </SheetDescription>
@@ -249,112 +259,177 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
           </SheetHeader>
 
           {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-4 sm:space-y-5">
+          <div className="flex-1 overflow-y-auto bg-white dark:bg-card p-4 sm:p-6 space-y-5">
             {isLoading ? (
-              <div className="py-8 space-y-4">
-                <div className="h-24 bg-card border border-border rounded-xl animate-pulse" />
-                <div className="h-44 bg-card border border-border rounded-xl animate-pulse" />
+              <div className="space-y-4 py-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="h-24 bg-card border border-border/70 rounded-xl animate-pulse" />
+                  <div className="h-24 bg-card border border-border/70 rounded-xl animate-pulse" />
+                  <div className="h-24 bg-card border border-border/70 rounded-xl animate-pulse" />
+                </div>
+                <div className="h-10 bg-muted/60 rounded-xl animate-pulse" />
+                <div className="h-36 bg-card border border-border/70 rounded-xl animate-pulse" />
+                <div className="h-36 bg-card border border-border/70 rounded-xl animate-pulse" />
               </div>
             ) : (
               <>
-                {/* Responsive KPI Summary Cards: 1 col on xs, 3 cols on sm+ */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <Card className="border border-border p-3 sm:p-3.5 bg-card shadow-xs">
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Total Invoiced
-                    </p>
-                    <p className="text-base sm:text-lg font-bold font-mono text-foreground mt-1">
-                      {formatMoney(summary?.totalBilled)}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      {summary?.invoicesCount || invoices.length} issued invoices
-                    </p>
+                {/* Responsive KPI Summary Cards: 1 col on mobile, 3 equal cols on sm+ */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                  <Card className="rounded-xl border border-border/80 p-3.5 sm:p-4 bg-card shadow-xs flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        Total Invoiced
+                      </p>
+                      <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                        <IndianRupee className="w-3.5 h-3.5" />
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-lg sm:text-xl font-bold font-mono text-foreground tracking-tight">
+                        {formatMoney(summary?.totalBilled)}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {summary?.invoicesCount || invoices.length} issued invoices
+                      </p>
+                    </div>
                   </Card>
 
-                  <Card className="border border-emerald-500/25 p-3 sm:p-3.5 bg-emerald-500/5 shadow-xs">
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-                      Total Received
-                    </p>
-                    <p className="text-base sm:text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                      {formatMoney(summary?.totalPaid)}
-                    </p>
-                    <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5">
-                      {summary?.paymentsCount || payments.length} cleared receipts
-                    </p>
+                  <Card className="rounded-xl border border-emerald-500/25 p-3.5 sm:p-4 bg-emerald-500/5 shadow-xs flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                        Total Received
+                      </p>
+                      <div className="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-lg sm:text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
+                        {formatMoney(summary?.totalPaid)}
+                      </p>
+                      <p className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5">
+                        {summary?.paymentsCount || payments.length} cleared receipts
+                      </p>
+                    </div>
                   </Card>
 
-                  <Card className={`border p-3 sm:p-3.5 shadow-xs ${
-                    toMoney(summary?.outstandingBalance) > 0
-                      ? 'border-amber-500/25 bg-amber-500/5'
-                      : 'border-border bg-card'
-                  }`}>
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-                      Net Outstanding
-                    </p>
-                    <p className={`text-base sm:text-lg font-bold font-mono mt-1 ${
-                      toMoney(summary?.outstandingBalance) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'
-                    }`}>
-                      {formatMoney(summary?.outstandingBalance)}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      {toMoney(summary?.outstandingBalance) > 0 ? 'Dues pending' : 'Zero balance / settled'}
-                    </p>
+                  <Card
+                    className={`rounded-xl border p-3.5 sm:p-4 shadow-xs flex flex-col justify-between gap-2 ${
+                      toMoney(summary?.outstandingBalance) > 0
+                        ? 'border-amber-500/25 bg-amber-500/5'
+                        : 'border-border/80 bg-card'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p
+                        className={`text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider ${
+                          toMoney(summary?.outstandingBalance) > 0
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
+                        Net Outstanding
+                      </p>
+                      <div
+                        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                          toMoney(summary?.outstandingBalance) > 0
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                            : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                      </div>
+                    </div>
+                    <div>
+                      <p
+                        className={`text-lg sm:text-xl font-bold font-mono tracking-tight ${
+                          toMoney(summary?.outstandingBalance) > 0
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-foreground'
+                        }`}
+                      >
+                        {formatMoney(summary?.outstandingBalance)}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {toMoney(summary?.outstandingBalance) > 0 ? 'Dues pending' : 'Zero balance / settled'}
+                      </p>
+                    </div>
                   </Card>
                 </div>
 
                 {/* Tabs */}
                 <Tabs defaultValue="invoices" className="w-full">
-                  <TabsList className="grid grid-cols-3 w-full p-1 rounded-xl h-auto border border-border bg-muted/60 gap-1">
+                  <TabsList className="grid grid-cols-3 w-full p-1 rounded-xl h-auto border border-border/80 bg-slate-100/80 dark:bg-muted/60 gap-1">
                     <TabsTrigger
                       value="invoices"
-                      className="rounded-lg text-xs font-bold py-1.5 px-2 sm:px-3 data-[state=active]:bg-card data-[state=active]:shadow-xs"
+                      className="min-w-0 rounded-lg text-[11px] sm:text-xs font-semibold py-2 px-1.5 sm:px-3 gap-1 sm:gap-1.5 text-muted-foreground data-[state=active]:bg-white dark:data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
                     >
-                      Invoices ({invoices.length})
+                      <span className="truncate">Invoices</span>
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-muted text-foreground/80 shrink-0">
+                        {invoices.length}
+                      </span>
                     </TabsTrigger>
                     <TabsTrigger
                       value="payments"
-                      className="rounded-lg text-xs font-bold py-1.5 px-2 sm:px-3 data-[state=active]:bg-card data-[state=active]:shadow-xs"
+                      className="min-w-0 rounded-lg text-[11px] sm:text-xs font-semibold py-2 px-1.5 sm:px-3 gap-1 sm:gap-1.5 text-muted-foreground data-[state=active]:bg-white dark:data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
                     >
-                      Receipts ({payments.length})
+                      <span className="truncate">Receipts</span>
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-muted text-foreground/80 shrink-0">
+                        {payments.length}
+                      </span>
                     </TabsTrigger>
                     <TabsTrigger
                       value="reminders"
-                      className="rounded-lg text-xs font-bold py-1.5 px-2 sm:px-3 data-[state=active]:bg-card data-[state=active]:shadow-xs"
+                      className="min-w-0 rounded-lg text-[11px] sm:text-xs font-semibold py-2 px-1.5 sm:px-3 gap-1 sm:gap-1.5 text-muted-foreground data-[state=active]:bg-white dark:data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs transition-all"
                     >
-                      Reminders ({reminderLogsData?.items?.length || 0})
+                      <span className="truncate">Reminders</span>
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-muted text-foreground/80 shrink-0">
+                        {reminderLogsData?.items?.length || 0}
+                      </span>
                     </TabsTrigger>
                   </TabsList>
 
                   {/* Invoices Tab */}
-                  <TabsContent value="invoices" className="space-y-3 mt-3">
+                  <TabsContent value="invoices" className="space-y-3 mt-4">
                     {invoices.length === 0 ? (
-                      <div className="text-center py-10 bg-card border border-dashed border-border rounded-xl p-6">
-                        <Receipt className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                        <p className="text-xs font-medium text-muted-foreground">No invoices issued for this student.</p>
+                      <div className="text-center py-12 bg-card border border-dashed border-border/80 rounded-xl px-6">
+                        <div className="w-11 h-11 rounded-full bg-muted/70 flex items-center justify-center mx-auto mb-3">
+                          <Receipt className="w-5 h-5 text-muted-foreground/60" />
+                        </div>
+                        <p className="text-sm font-semibold text-foreground">No Invoices Found</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          No invoices issued for this student.
+                        </p>
                       </div>
                     ) : (
                       invoices.map((inv) => (
                         <div
                           key={inv.id}
-                          className="border border-border rounded-xl p-3 sm:p-3.5 text-xs space-y-2 bg-card shadow-xs hover:border-border/80 transition-colors"
+                          className="border border-border/80 rounded-xl p-3.5 sm:p-4 text-xs space-y-3 bg-card shadow-xs hover:border-border transition-colors"
                         >
-                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5">
-                            <div className="min-w-0">
-                              <span className="font-mono font-bold text-primary text-xs">
-                                {inv.invoiceNumber}
-                              </span>
-                              <h4 className="font-semibold text-foreground text-xs sm:text-sm mt-0.5 line-clamp-1">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-bold text-primary text-[11px] bg-primary/8 px-2 py-0.5 rounded-md border border-primary/15">
+                                  {inv.invoiceNumber}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                                  <Calendar className="w-3 h-3 text-muted-foreground/70 shrink-0" />
+                                  Due: {inv.dueDate}
+                                </span>
+                              </div>
+                              <h4 className="font-semibold text-foreground text-xs sm:text-sm pt-1 leading-snug">
                                 {inv.title}
                               </h4>
                             </div>
-                            <div className="shrink-0 self-start">
+                            <div className="shrink-0">
                               <Badge
                                 variant="outline"
-                                className={`text-[10px] font-semibold ${
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
                                   inv.status === 'PAID'
-                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
                                     : inv.status === 'PARTIALLY_PAID'
-                                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
                                     : 'bg-muted text-muted-foreground border-border'
                                 }`}
                               >
@@ -363,40 +438,61 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between text-muted-foreground pt-2 border-t border-border/60 text-[11px] gap-1.5">
-                            <div className="flex items-center gap-1 text-[11px]">
-                              <Calendar className="w-3 h-3 text-muted-foreground/70" />
-                              <span>Due: {inv.dueDate}</span>
+                          {/* Financial Breakdown Strip */}
+                          <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/35 border border-border/60 p-2.5">
+                            <div>
+                              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block">
+                                Total
+                              </span>
+                              <span className="font-mono font-bold text-xs sm:text-sm text-foreground mt-0.5 block">
+                                {formatMoney(inv.totalAmount)}
+                              </span>
                             </div>
-                            <div className="flex items-center justify-between sm:justify-end gap-3 font-mono">
-                              <span>Total: <strong className="text-foreground">{formatMoney(inv.totalAmount)}</strong></span>
-                              <span className="font-bold text-amber-600 dark:text-amber-400">
-                                Bal: {formatMoney(inv.balanceAmount)}
+                            <div className="border-l border-border/60 pl-2.5">
+                              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block">
+                                Paid
+                              </span>
+                              <span className="font-mono font-bold text-xs sm:text-sm text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                                {formatMoney(inv.paidAmount ?? Math.max(0, Number(inv.totalAmount || 0) - Number(inv.balanceAmount || 0)))}
+                              </span>
+                            </div>
+                            <div className="border-l border-border/60 pl-2.5">
+                              <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block">
+                                Balance
+                              </span>
+                              <span
+                                className={`font-mono font-bold text-xs sm:text-sm mt-0.5 block ${
+                                  toMoney(inv.balanceAmount) > 0
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-foreground'
+                                }`}
+                              >
+                                {formatMoney(inv.balanceAmount)}
                               </span>
                             </div>
                           </div>
 
                           {/* Installments Breakdown (if present) */}
                           {inv.installments && inv.installments.length > 0 && (
-                            <div className="mt-2 pt-2 border-t border-border/60 bg-muted/30 p-2 rounded-lg space-y-1.5">
+                            <div className="pt-2 border-t border-border/60 space-y-2">
                               <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
                                 Installment Schedule ({inv.installments.length})
                               </span>
-                              <div className="space-y-1">
+                              <div className="space-y-1.5">
                                 {inv.installments.map((inst) => {
                                   const instOverdue = inst.status === 'OVERDUE' || Number(inst.lateFineAmount || 0) > 0;
                                   return (
                                     <div
                                       key={inst.id}
-                                      className={`flex justify-between items-center p-1.5 rounded text-[11px] border ${
+                                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 p-2 rounded-lg text-[11px] border ${
                                         inst.status === 'PAID'
-                                          ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                                          ? 'bg-emerald-500/8 border-emerald-500/20 text-emerald-700 dark:text-emerald-400'
                                           : instOverdue
-                                          ? 'bg-destructive/10 border-destructive/20 text-destructive'
-                                          : 'bg-card border-border text-foreground'
+                                          ? 'bg-destructive/8 border-destructive/20 text-destructive'
+                                          : 'bg-muted/20 border-border/70 text-foreground'
                                       }`}
                                     >
-                                      <div>
+                                      <div className="min-w-0">
                                         <span className="font-semibold">
                                           Inst #{inst.installmentNumber}: {inst.title}
                                         </span>
@@ -404,14 +500,16 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                                           (Due: {inst.dueDate})
                                         </span>
                                       </div>
-                                      <div className="flex items-center gap-2 font-mono">
+                                      <div className="flex items-center justify-between sm:justify-end gap-2 font-mono shrink-0">
                                         {Number(inst.lateFineAmount) > 0 && (
                                           <span className="text-[10px] text-destructive font-bold">
                                             +₹{Number(inst.lateFineAmount)} Fine
                                           </span>
                                         )}
-                                        <span>Bal: <strong>₹{Number(inst.balanceAmount).toLocaleString('en-IN')}</strong></span>
-                                        <Badge variant="outline" className="text-[9px] px-1 py-0">
+                                        <span>
+                                          Bal: <strong>₹{Number(inst.balanceAmount).toLocaleString('en-IN')}</strong>
+                                        </span>
+                                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 rounded-md">
                                           {inst.status}
                                         </Badge>
                                       </div>
@@ -427,11 +525,16 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                   </TabsContent>
 
                   {/* Payments Tab */}
-                  <TabsContent value="payments" className="space-y-3 mt-3">
+                  <TabsContent value="payments" className="space-y-3 mt-4">
                     {payments.length === 0 ? (
-                      <div className="text-center py-10 bg-card border border-dashed border-border rounded-xl p-6">
-                        <FileText className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                        <p className="text-xs font-medium text-muted-foreground">No payment receipts recorded yet.</p>
+                      <div className="text-center py-12 bg-card border border-dashed border-border/80 rounded-xl px-6">
+                        <div className="w-11 h-11 rounded-full bg-muted/70 flex items-center justify-center mx-auto mb-3">
+                          <FileText className="w-5 h-5 text-muted-foreground/60" />
+                        </div>
+                        <p className="text-sm font-semibold text-foreground">No Receipts Recorded</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          No payment receipts recorded yet.
+                        </p>
                       </div>
                     ) : (
                       payments.map((p) => {
@@ -439,77 +542,87 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                         return (
                           <div
                             key={p.id}
-                            className="border border-border rounded-xl p-3 sm:p-3.5 text-xs bg-card shadow-xs space-y-2.5 hover:border-border/80 transition-colors"
+                            className="border border-border/80 rounded-xl bg-white dark:bg-card shadow-xs hover:border-border transition-colors"
                           >
-                            {/* Receipt Header Row: stacks cleanly on mobile */}
-                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm">
-                                    {p.receiptNumber}
+                            <div className="p-3.5 sm:p-4 text-xs space-y-3">
+                              {/* Receipt Header Row: stacks cleanly on mobile */}
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm bg-emerald-500/8 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                                      {p.receiptNumber}
+                                    </span>
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[10px] font-semibold border px-2 py-0.5 rounded-md ${getModeBadgeClass(p.paymentMode)}`}
+                                    >
+                                      {p.paymentMode}
+                                    </Badge>
+                                    {Boolean(p.isBelowMinimum || p.paymentDetails?.isBelowMinimum) && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 px-1.5 py-0.5 rounded-md"
+                                        title="Below minimum policy concession granted"
+                                      >
+                                        Min-Waived
+                                      </Badge>
+                                    )}
+                                    {p.status && p.status !== 'SUCCESS' && (
+                                      <Badge
+                                        variant="outline"
+                                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${getStatusBadgeClass(p.status)}`}
+                                      >
+                                        {p.status}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-muted-foreground flex items-center gap-2 flex-wrap pt-0.5">
+                                    <span className="inline-flex items-center gap-1">
+                                      <Calendar className="w-3 h-3 text-muted-foreground/70" />
+                                      {p.paymentDate}
+                                    </span>
+                                    {p.invoice?.invoiceNumber && (
+                                      <span className="inline-flex items-center gap-1">
+                                        • Inv: <strong className="text-foreground font-mono">{p.invoice.invoiceNumber}</strong>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="self-start sm:self-auto sm:text-right shrink-0">
+                                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold block sm:hidden">
+                                    Paid Amount
                                   </span>
-                                  <Badge
-                                    variant="outline"
-                                    className={`text-[10px] font-semibold border ${getModeBadgeClass(p.paymentMode)}`}
-                                  >
-                                    {p.paymentMode}
-                                  </Badge>
-                                  {Boolean(p.isBelowMinimum || p.paymentDetails?.isBelowMinimum) && (
-                                    <Badge
-                                      variant="outline"
-                                      className="text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                                      title="Below minimum policy concession granted"
-                                    >
-                                      Min-Waived
-                                    </Badge>
-                                  )}
-                                  {p.status && p.status !== 'SUCCESS' && (
-                                    <Badge
-                                      variant="outline"
-                                      className={`text-[9px] font-bold ${getStatusBadgeClass(p.status)}`}
-                                    >
-                                      {p.status}
-                                    </Badge>
-                                  )}
-                                </div>
-                                <div className="text-[10px] sm:text-[11px] text-muted-foreground mt-1 flex items-center gap-1.5 flex-wrap">
-                                  <span>Date: {p.paymentDate}</span>
-                                  {p.invoice?.invoiceNumber && (
-                                    <span>• Inv: <strong className="text-foreground font-mono">{p.invoice.invoiceNumber}</strong></span>
-                                  )}
+                                  <span className="font-bold text-base sm:text-lg text-foreground font-mono tracking-tight">
+                                    {formatMoney(amount)}
+                                  </span>
                                 </div>
                               </div>
-                              <div className="self-start sm:self-auto sm:text-right">
-                                <span className="font-bold text-sm sm:text-base text-foreground font-mono">
-                                  {formatMoney(amount)}
-                                </span>
+
+                              {/* Short Mode-Specific Details Summary */}
+                              <div className="bg-muted/35 border border-border/60 rounded-lg p-2.5 sm:p-3">
+                                {renderModeSummary(p)}
                               </div>
                             </div>
 
-                            {/* Short Mode-Specific Details Summary */}
-                            <div className="bg-muted/30 border border-border/60 rounded-lg p-2 sm:p-2.5">
-                              {renderModeSummary(p)}
-                            </div>
-
-                            {/* Actions: View Details + Re-print Receipt (full-width on mobile) */}
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-1.5 pt-1.5 border-t border-border/60">
+                            {/* Actions Footer: View Details + Re-print Receipt + Reverse */}
+                            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2 px-3.5 sm:px-4 py-2.5 bg-slate-50/80 dark:bg-muted/25 border-t border-border/70 rounded-b-xl">
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-8 text-xs px-2.5 text-muted-foreground hover:text-foreground gap-1.5 rounded-lg justify-center"
+                                className="h-8 text-xs px-3 text-muted-foreground hover:text-foreground gap-1.5 rounded-lg justify-center whitespace-nowrap shrink-0"
                                 onClick={() => setSelectedPaymentDetail(p)}
                               >
-                                <Eye className="w-3.5 h-3.5 text-muted-foreground" />
+                                <Eye className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                                 View Details
                               </Button>
                               {onPrintReceipt && (
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  className="h-8 text-xs px-3 text-primary hover:bg-primary/10 border-primary/25 gap-1.5 rounded-lg font-semibold justify-center shadow-2xs"
+                                  className="h-8 text-xs px-3 text-primary hover:bg-primary/10 border-primary/25 gap-1.5 rounded-lg font-semibold justify-center shadow-2xs whitespace-nowrap shrink-0 bg-white dark:bg-card"
                                   onClick={() => onPrintReceipt(p.id)}
                                 >
-                                  <Printer className="w-3.5 h-3.5 text-primary" />
+                                  <Printer className="w-3.5 h-3.5 text-primary shrink-0" />
                                   Re-print Receipt
                                 </Button>
                               )}
@@ -517,10 +630,10 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="h-8 text-xs px-2.5 text-destructive hover:text-destructive hover:bg-destructive/10 gap-1 rounded-lg justify-center"
+                                  className="h-8 text-xs px-3 text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5 rounded-lg justify-center whitespace-nowrap shrink-0"
                                   onClick={() => setReversalPayment(p)}
                                 >
-                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                                   Reverse
                                 </Button>
                               )}
@@ -532,40 +645,45 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                   </TabsContent>
 
                   {/* Reminders Tab */}
-                  <TabsContent value="reminders" className="space-y-3 mt-3">
+                  <TabsContent value="reminders" className="space-y-3 mt-4">
                     {!reminderLogsData?.items || reminderLogsData.items.length === 0 ? (
-                      <div className="text-center py-10 bg-card border border-dashed border-border rounded-xl p-6">
-                        <BellRing className="w-8 h-8 mx-auto mb-2 text-muted-foreground/40" />
-                        <p className="text-xs font-medium text-muted-foreground">No fee reminders sent to this student yet.</p>
+                      <div className="text-center py-12 bg-card border border-dashed border-border/80 rounded-xl px-6">
+                        <div className="w-11 h-11 rounded-full bg-muted/70 flex items-center justify-center mx-auto mb-3">
+                          <BellRing className="w-5 h-5 text-muted-foreground/60" />
+                        </div>
+                        <p className="text-sm font-semibold text-foreground">No Reminders Sent</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          No fee reminders sent to this student yet.
+                        </p>
                       </div>
                     ) : (
                       reminderLogsData.items.map((log: FeeReminderLog) => (
                         <div
                           key={log.id}
-                          className="border border-border rounded-xl p-3 sm:p-3.5 text-xs space-y-2 bg-card shadow-xs hover:border-border/80 transition-colors"
+                          className="border border-border/80 rounded-xl p-3.5 sm:p-4 text-xs space-y-2.5 bg-card shadow-xs hover:border-border transition-colors"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-semibold text-foreground">
+                                <span className="font-semibold text-foreground text-xs sm:text-sm">
                                   {log.periodKey || 'Fee Cycle'}
                                 </span>
                                 <Badge
                                   variant="outline"
-                                  className={`text-[10px] ${
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
                                     log.status === 'SENT'
-                                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
                                       : log.status === 'SKIPPED'
                                       ? 'bg-muted text-muted-foreground border-border'
                                       : log.status === 'FAILED'
-                                      ? 'bg-destructive/10 text-destructive border-destructive/20'
-                                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                                      ? 'bg-destructive/10 text-destructive border-destructive/25'
+                                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
                                   }`}
                                 >
                                   {log.status}
                                 </Badge>
                               </div>
-                              <p className="text-[11px] text-muted-foreground mt-0.5">
+                              <p className="text-[11px] text-muted-foreground break-words">
                                 Sent to: {log.recipientEmail || 'N/A'} • {new Date(log.createdAt).toLocaleString('en-IN', {
                                   day: '2-digit',
                                   month: 'short',
@@ -575,15 +693,17 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
                                 })}
                               </p>
                             </div>
-                            <div className="text-right">
-                              <span className="text-[10px] text-muted-foreground block">Statement Due</span>
-                              <span className="font-bold font-mono text-xs text-primary">
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start bg-muted/35 sm:bg-transparent px-2.5 py-1.5 sm:p-0 rounded-lg shrink-0">
+                              <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+                                Statement Due
+                              </span>
+                              <span className="font-bold font-mono text-xs sm:text-sm text-primary">
                                 {formatMoney(log.payableAmount)}
                               </span>
                             </div>
                           </div>
                           {(log.skipReason || log.errorMessage || (log.metadata && typeof log.metadata === 'object' && 'note' in log.metadata ? String(log.metadata.note) : '')) && (
-                            <p className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded-lg border border-border/60">
+                            <p className="text-[11px] text-muted-foreground bg-muted/35 p-2.5 rounded-lg border border-border/60">
                               {log.skipReason ? `Skip Reason: ${log.skipReason}` : log.errorMessage || (log.metadata && typeof log.metadata === 'object' && 'note' in log.metadata ? String(log.metadata.note) : '')}
                             </p>
                           )}
@@ -600,7 +720,7 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
 
       {/* Mode-Specific Payment Details Dialog */}
       <Dialog open={!!selectedPaymentDetail} onOpenChange={(open) => !open && setSelectedPaymentDetail(null)}>
-        <DialogContent className="w-[95vw] sm:max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-6 rounded-2xl">
+        <DialogContent className="w-[95vw] sm:max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-6 rounded-2xl bg-white dark:bg-card">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
               <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -807,7 +927,7 @@ export const StudentLedgerDrawer: React.FC<StudentLedgerDrawerProps> = ({
 
       {/* Payment Reversal Confirmation Dialog */}
       <Dialog open={!!reversalPayment} onOpenChange={(open) => !open && setReversalPayment(null)}>
-        <DialogContent className="w-[95vw] sm:max-w-md rounded-2xl p-5">
+        <DialogContent className="w-[95vw] sm:max-w-md rounded-2xl p-5 bg-white dark:bg-card">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-destructive">
               <RotateCcw className="w-5 h-5 text-destructive" />

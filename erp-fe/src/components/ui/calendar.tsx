@@ -28,6 +28,15 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"]
 }) {
   const defaultClassNames = getDefaultClassNames()
+  const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(null)
+
+  const handleRootRef = React.useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    const popoverEl = node.closest('[data-slot="popover-content"]') as HTMLElement | null
+    const modalEl = node.closest('[data-slot="dialog-content"], [data-slot="sheet-content"]') as HTMLElement | null
+    const next = popoverEl ?? modalEl ?? null
+    setPortalContainer((prev) => (prev === next ? prev : next))
+  }, [])
 
   return (
     <DayPicker
@@ -55,40 +64,40 @@ function Calendar({
         ),
         month: cn("flex w-full flex-col gap-4", defaultClassNames.month),
         nav: cn(
-          "absolute inset-x-0 top-0 flex w-full items-center justify-between gap-1",
+          "pointer-events-none absolute inset-x-0 top-0 z-10 flex w-full items-center justify-between gap-1",
           defaultClassNames.nav
         ),
         button_previous: cn(
           buttonVariants({ variant: buttonVariant }),
-          "size-(--cell-size) p-0 select-none aria-disabled:opacity-50",
+          "pointer-events-auto size-(--cell-size) p-0 select-none aria-disabled:opacity-50",
           defaultClassNames.button_previous
         ),
         button_next: cn(
           buttonVariants({ variant: buttonVariant }),
-          "size-(--cell-size) p-0 select-none aria-disabled:opacity-50",
+          "pointer-events-auto size-(--cell-size) p-0 select-none aria-disabled:opacity-50",
           defaultClassNames.button_next
         ),
         month_caption: cn(
-          "flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)",
+          "relative z-20 flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)",
           defaultClassNames.month_caption
         ),
         dropdowns: cn(
-          "flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium",
+          "relative z-20 flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium",
           defaultClassNames.dropdowns
         ),
         dropdown_root: cn(
-          "relative rounded-(--cell-radius)",
+          "relative inline-flex items-center rounded-md border border-input bg-background shadow-2xs transition-colors hover:bg-muted/60 has-focus:border-ring has-focus:ring-[2px] has-focus:ring-ring/40",
           defaultClassNames.dropdown_root
         ),
         dropdown: cn(
-          "absolute inset-0 bg-popover opacity-0",
+          "absolute inset-0 z-10 h-full w-full cursor-pointer bg-popover text-popover-foreground opacity-0",
           defaultClassNames.dropdown
         ),
         caption_label: cn(
           "font-medium select-none",
           captionLayout === "label"
             ? "text-sm"
-            : "flex items-center gap-1 rounded-(--cell-radius) text-sm [&>svg]:size-3.5 [&>svg]:text-muted-foreground",
+            : "pointer-events-none flex h-7 items-center gap-1 rounded-md pr-1.5 pl-2 text-xs font-semibold [&>svg]:size-3.5 [&>svg]:text-muted-foreground",
           defaultClassNames.caption_label
         ),
         month_grid: cn("w-full border-collapse", defaultClassNames.month_grid),
@@ -142,15 +151,24 @@ function Calendar({
           return (
             <div
               data-slot="calendar"
-              ref={rootRef}
+              ref={(node) => {
+                handleRootRef(node)
+                if (typeof rootRef === "function") {
+                  rootRef(node)
+                } else if (rootRef && "current" in rootRef) {
+                  (rootRef as React.MutableRefObject<HTMLDivElement | null>).current = node
+                }
+              }}
               className={cn(className)}
               {...props}
             />
           )
         },
-        Dropdown: ({ value, onChange, ...props }: {
+        Dropdown: ({ value, onChange, disabled, "aria-label": ariaLabel, ...props }: {
           value?: string | number | readonly string[];
           onChange?: React.ChangeEventHandler<HTMLSelectElement>;
+          disabled?: boolean;
+          "aria-label"?: string;
           options?: Array<{ value: number; label: string; disabled?: boolean }>;
         }) => {
           const options = props.options
@@ -160,6 +178,7 @@ function Calendar({
           return (
             <Select
               value={value?.toString()}
+              disabled={disabled}
               onValueChange={(val) => {
                 if (onChange) {
                   const syntheticEvent = {
@@ -169,12 +188,25 @@ function Calendar({
                 }
               }}
             >
-              <SelectTrigger className="h-7 w-fit border-0 shadow-none focus:ring-0 py-0 pl-2 pr-1 font-medium bg-transparent text-xs hover:bg-muted/50 rounded-md">
+              <SelectTrigger
+                size="sm"
+                aria-label={ariaLabel}
+                className="!h-7 w-fit border border-border/70 shadow-2xs focus:ring-0 py-0 pl-2 pr-1.5 font-semibold bg-background text-xs hover:bg-muted/60 rounded-md gap-1"
+              >
                 <SelectValue>{selectedOption?.label}</SelectValue>
               </SelectTrigger>
-              <SelectContent position="popper" className="max-h-60 overflow-y-auto z-[9999]">
+              <SelectContent
+                container={portalContainer}
+                position="popper"
+                className="max-h-60 overflow-y-auto z-[9999]"
+              >
                 {options.map((option) => (
-                  <SelectItem key={option.value} value={option.value?.toString()} disabled={option.disabled}>
+                  <SelectItem
+                    key={option.value}
+                    value={option.value?.toString()}
+                    disabled={option.disabled}
+                    className="text-xs"
+                  >
                     {option.label}
                   </SelectItem>
                 ))}

@@ -64,6 +64,11 @@ import StudentProfileCorrectionRequest from './StudentProfileCorrectionRequest.j
 import AdmissionLink from './AdmissionLink.js';
 import StudentConcession from './StudentConcession.js';
 import SystemAuditLog from './SystemAuditLog.js';
+import NotificationJob from './NotificationJob.js';
+import SalaryRevision from './SalaryRevision.js';
+import StudentSibling from './StudentSibling.js';
+import ParentStudent from './ParentStudent.js';
+import CoScholasticAssessment from './CoScholasticAssessment.js';
 
 const PermissionAuditLog = PermissionAuditLogInit(sequelize);
 
@@ -422,6 +427,28 @@ StudentProfileCorrectionRequest.belongsTo(User, { foreignKey: 'requestedByUserId
 StudentProfileCorrectionRequest.belongsTo(User, { foreignKey: 'reviewedByUserId', as: 'reviewedBy' });
 StudentProfileCorrectionRequest.belongsTo(AcademicYear, { foreignKey: 'academicYearId', as: 'academicYear' });
 
+// ─── SalaryRevision Associations ──────────────────────────────────────────────
+Teacher.hasMany(SalaryRevision, { foreignKey: 'teacherId', as: 'salaryRevisions', onDelete: 'CASCADE' });
+SalaryRevision.belongsTo(Teacher, { foreignKey: 'teacherId', as: 'teacher' });
+SalaryRevision.belongsTo(User, { foreignKey: 'revisedBy', as: 'reviser' });
+
+// ─── StudentSibling Associations ──────────────────────────────────────────────
+Student.hasMany(StudentSibling, { foreignKey: 'studentId', as: 'siblingLinks', onDelete: 'CASCADE' });
+StudentSibling.belongsTo(Student, { foreignKey: 'studentId', as: 'student' });
+StudentSibling.belongsTo(Student, { foreignKey: 'siblingId', as: 'sibling' });
+
+// ─── ParentStudent Associations ───────────────────────────────────────────────
+User.hasMany(ParentStudent, { foreignKey: 'parentUserId', as: 'parentChildren', onDelete: 'CASCADE' });
+ParentStudent.belongsTo(User, { foreignKey: 'parentUserId', as: 'parentUser' });
+Student.hasMany(ParentStudent, { foreignKey: 'studentId', as: 'parentLinks', onDelete: 'CASCADE' });
+ParentStudent.belongsTo(Student, { foreignKey: 'studentId', as: 'student' });
+
+// ─── CoScholasticAssessment Associations ────────────────────────────────────
+ExamSchedule.hasMany(CoScholasticAssessment, { foreignKey: 'examScheduleId', as: 'coScholasticAssessments', onDelete: 'CASCADE' });
+CoScholasticAssessment.belongsTo(ExamSchedule, { foreignKey: 'examScheduleId', as: 'schedule' });
+Student.hasMany(CoScholasticAssessment, { foreignKey: 'studentId', as: 'coScholasticAssessments', onDelete: 'CASCADE' });
+CoScholasticAssessment.belongsTo(Student, { foreignKey: 'studentId', as: 'student' });
+
 const db = {
     sequelize,
     Role,
@@ -491,6 +518,11 @@ const db = {
     AdmissionLink,
     StudentConcession,
     SystemAuditLog,
+    NotificationJob,
+    SalaryRevision,
+    StudentSibling,
+    ParentStudent,
+    CoScholasticAssessment,
 };
 
 export default db;
@@ -563,4 +595,9 @@ export {
     AdmissionLink,
     StudentConcession,
     SystemAuditLog,
+    NotificationJob,
+    SalaryRevision,
+    StudentSibling,
+    ParentStudent,
+    CoScholasticAssessment,
 };

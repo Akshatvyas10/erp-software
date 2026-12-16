@@ -4,6 +4,65 @@ const { AcademicYear, Classroom, StudentAcademicHistory, User, sequelize } = db;
 import { Op, QueryTypes } from 'sequelize';
 import logger from '../utils/logger.js';
 import { recordAuditLog } from './audit.service.js';
+import { formatAcademicYearName as formatSessionNameFromDates, formatDateOnly, parseDateParts } from '../utils/academicSession.js';
+
+/**
+ * Validates session date ordering and enforces zero overlap against existing sessions.
+ * Throws a 409 Error with code 'SESSION_DATE_OVERLAP' if [startDate, endDate] overlaps another session.
+ */
+const assertNoSessionDateOverlap = async ({ startDate, endDate, excludeId = null, transaction = null }) => {
+    const startParts = parseDateParts(startDate);
+    const endParts = parseDateParts(endDate);
+    if (!startParts || !endParts) {
+        const err = new Error('Invalid session start or end date');
+        err.statusCode = 400;
+        err.code = 'INVALID_SESSION_RANGE';
+        throw err;
+    }
+
+    const normStart = formatDateOnly(startParts);
+    const normEnd = formatDateOnly(endParts);
+    if (normStart >= normEnd) {
+        const err = new Error('Start date must be strictly before end date');
+        err.statusCode = 400;
+        err.code = 'INVALID_SESSION_RANGE';
+        throw err;
+    }
+
+    const overlapWhere = {
+        startDate: { [Op.lte]: normEnd },
+        endDate: { [Op.gte]: normStart },
+    };
+    if (excludeId) {
+        overlapWhere.id = { [Op.ne]: excludeId };
+    }
+
+    const conflicting = await AcademicYear.findOne({
+        where: overlapWhere,
+        order: [['startDate', 'ASC']],
+        transaction,
+    });
+
+    if (conflicting) {
+        const err = new Error(
+            `Session dates (${normStart} to ${normEnd}) overlap with existing session "${conflicting.name}" (${conflicting.startDate} to ${conflicting.endDate}).`
+        );
+        err.statusCode = 409;
+        err.code = 'SESSION_DATE_OVERLAP';
+        err.details = {
+            code: 'SESSION_DATE_OVERLAP',
+            conflictingSession: {
+                id: conflicting.id,
+                name: conflicting.name,
+                startDate: conflicting.startDate,
+                endDate: conflicting.endDate,
+            },
+        };
+        throw err;
+    }
+
+    return { normStart, normEnd };
+};
 
 /**
  * Generate standard display name for an Academic Year given start and end dates.
@@ -11,16 +70,7 @@ import { recordAuditLog } from './audit.service.js';
  * e.g., 2026-01-01 -> 2026-12-31 results in "2026"
  */
 export const formatAcademicYearName = (startDate, endDate) => {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const startYear = start.getFullYear();
-    const endYear = end.getFullYear();
-
-    if (startYear === endYear) {
-        return `${startYear}`;
-    }
-    const endShort = String(endYear).slice(-2);
-    return `${startYear}-${endShort}`;
+    return formatSessionNameFromDates(startDate, endDate);
 };
 
 /**
@@ -60,13 +110,24 @@ export const syncFromCalendarSession = async ({ sessionStartDate, sessionEndDate
         });
 
         if (academicYear) {
+            const { normStart, normEnd } = await assertNoSessionDateOverlap({
+                startDate: sessionStartDate,
+                endDate: sessionEndDate,
+                excludeId: academicYear.id,
+                transaction: t,
+            });
             // Update boundaries and name
             await academicYear.update({
                 name,
-                startDate: sessionStartDate,
-                endDate: sessionEndDate,
+                startDate: normStart,
+                endDate: normEnd,
             }, { transaction: t });
         } else {
+            const { normStart, normEnd } = await assertNoSessionDateOverlap({
+                startDate: sessionStartDate,
+                endDate: sessionEndDate,
+                transaction: t,
+            });
             // Check if there is currently an active year
             const existingActive = await AcademicYear.findOne({
                 where: { isCurrent: true },
@@ -78,8 +139,8 @@ export const syncFromCalendarSession = async ({ sessionStartDate, sessionEndDate
 
             academicYear = await AcademicYear.create({
                 name,
-                startDate: sessionStartDate,
-                endDate: sessionEndDate,
+                startDate: normStart,
+                endDate: normEnd,
                 status: shouldBeActive ? 'ACTIVE' : (today > end ? 'COMPLETED' : 'UPCOMING'),
                 isCurrent: shouldBeActive,
                 createdBy: userId,
@@ -88,6 +149,8 @@ export const syncFromCalendarSession = async ({ sessionStartDate, sessionEndDate
         }
 
         await t.commit();
+        const { invalidateSessionCache } = await import('../middlewares/sessionContext.js');
+        await invalidateSessionCache();
         return academicYear;
     } catch (err) {
         await t.rollback();
@@ -141,7 +204,33 @@ export const getCurrentAcademicYear = async () => {
  * - Previously active years transition to COMPLETED
  * - Wrapped in a database transaction
  */
-export const activateAcademicYear = async (id, userId = null) => {
+export const activateAcademicYear = async (id, authContext = null) => {
+    const userId = typeof authContext === 'object' && authContext !== null ? authContext.userId : authContext;
+    const identifier = typeof authContext === 'object' && authContext !== null ? String(authContext.identifier || '').trim() : '';
+    const password = typeof authContext === 'object' && authContext !== null ? String(authContext.password || '') : '';
+
+    if (!userId || !identifier || !password) {
+        throw createServiceError('User ID / Email and password confirmation are required to activate an academic session.', 400);
+    }
+
+    const actor = await User.findByPk(userId, { attributes: ['id', 'userId', 'email', 'password'] });
+    if (!actor) {
+        throw createServiceError('Authenticated user not found.', 401);
+    }
+
+    const normalizedInput = identifier.toLowerCase();
+    const matchesUserId = actor.userId && String(actor.userId).toLowerCase() === normalizedInput;
+    const matchesEmail = actor.email && String(actor.email).toLowerCase() === normalizedInput;
+
+    if (!matchesUserId && !matchesEmail) {
+        throw createServiceError('User ID / Email does not match your signed-in account.', 401);
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, actor.password);
+    if (!isPasswordValid) {
+        throw createServiceError('Invalid password. Session activation aborted.', 401);
+    }
+
     const t = await sequelize.transaction();
     try {
         const targetYear = await AcademicYear.findByPk(id, { transaction: t });
@@ -197,19 +286,36 @@ export const activateAcademicYear = async (id, userId = null) => {
 };
 
 /**
- * Update academic year metadata (label / notes)
+ * Update academic year metadata (label / startDate / endDate / notes)
  */
-export const updateAcademicYear = async (id, { name, notes }, userId = null) => {
+export const updateAcademicYear = async (id, { name, startDate, endDate, notes }, userId = null) => {
     const year = await AcademicYear.findByPk(id);
     if (!year) {
-        throw new Error('Academic year not found');
+        const err = new Error('Academic year not found');
+        err.statusCode = 404;
+        throw err;
+    }
+
+    const nextStartDate = startDate !== undefined && startDate !== '' ? startDate : year.startDate;
+    const nextEndDate = endDate !== undefined && endDate !== '' ? endDate : year.endDate;
+
+    if (startDate !== undefined || endDate !== undefined) {
+        const { normStart, normEnd } = await assertNoSessionDateOverlap({
+            startDate: nextStartDate,
+            endDate: nextEndDate,
+            excludeId: id,
+        });
+        year.startDate = normStart;
+        year.endDate = normEnd;
     }
 
     if (name && name !== year.name) {
         // Check uniqueness
         const existing = await AcademicYear.findOne({ where: { name } });
         if (existing && existing.id !== id) {
-            throw new Error(`Academic year with name "${name}" already exists`);
+            const err = new Error(`Academic year with name "${name}" already exists`);
+            err.statusCode = 409;
+            throw err;
         }
         year.name = name;
     }
@@ -219,7 +325,45 @@ export const updateAcademicYear = async (id, { name, notes }, userId = null) => 
     }
 
     await year.save();
+    const { invalidateSessionCache } = await import('../middlewares/sessionContext.js');
+    await invalidateSessionCache();
     return year;
+};
+
+/**
+ * Derives default startDate/endDate when omitted during session creation
+ * by matching the session name's year span and preserving the school's active/latest month pattern.
+ */
+const deriveSessionBoundariesFromName = async (name) => {
+    const years = String(name || '').match(/\d{4}/g) || [];
+    const startYear = years[0] ? Number(years[0]) : new Date().getUTCFullYear();
+    const matchTwoDigit = String(name || '').match(/\d{4}\s*[-–]\s*(\d{2})(?!\d)/);
+    const endYear = years[1]
+        ? Number(years[1])
+        : matchTwoDigit
+        ? Number(`${String(startYear).slice(0, 2)}${matchTwoDigit[1]}`)
+        : startYear + 1;
+
+    const reference = await AcademicYear.findOne({
+        order: [['isCurrent', 'DESC'], ['start_date', 'DESC']],
+        raw: true,
+    });
+    const refStart = parseDateParts(reference?.startDate || reference?.start_date);
+    const refEnd = parseDateParts(reference?.endDate || reference?.end_date);
+
+    const startMonthIdx = refStart ? refStart.monthIndex : 3;
+    const startDay = refStart ? refStart.day : 1;
+    const maxStartDay = new Date(Date.UTC(startYear, startMonthIdx + 1, 0)).getUTCDate();
+
+    const resolvedEndYear = refStart && refEnd && refStart.year === refEnd.year ? startYear : endYear;
+    const endMonthIdx = refEnd ? refEnd.monthIndex : 2;
+    const endDay = refEnd ? refEnd.day : 31;
+    const maxEndDay = new Date(Date.UTC(resolvedEndYear, endMonthIdx + 1, 0)).getUTCDate();
+
+    return {
+        startDate: formatDateOnly({ year: startYear, monthIndex: startMonthIdx, day: Math.min(startDay, maxStartDay) }),
+        endDate: formatDateOnly({ year: resolvedEndYear, monthIndex: endMonthIdx, day: Math.min(endDay, maxEndDay) }),
+    };
 };
 
 /**
@@ -234,15 +378,24 @@ export const createAcademicYear = async ({
     carryForwardClassrooms = false,
     sourceAcademicYearId = null,
 }, userId = null) => {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
-        throw new Error('startDate must be strictly before endDate');
+    let resolvedStartDate = startDate?.trim() || '';
+    let resolvedEndDate = endDate?.trim() || '';
+    if (!resolvedStartDate || !resolvedEndDate) {
+        const derived = await deriveSessionBoundariesFromName(name);
+        resolvedStartDate = resolvedStartDate || derived.startDate;
+        resolvedEndDate = resolvedEndDate || derived.endDate;
     }
+
+    const { normStart, normEnd } = await assertNoSessionDateOverlap({
+        startDate: resolvedStartDate,
+        endDate: resolvedEndDate,
+    });
 
     const existing = await AcademicYear.findOne({ where: { name } });
     if (existing) {
-        throw new Error(`Academic session "${name}" already exists`);
+        const err = new Error(`Academic session "${name}" already exists`);
+        err.statusCode = 409;
+        throw err;
     }
 
     const created = await sequelize.transaction(async (transaction) => {
@@ -252,8 +405,8 @@ export const createAcademicYear = async ({
 
         const year = await AcademicYear.create({
             name,
-            startDate,
-            endDate,
+            startDate: normStart,
+            endDate: normEnd,
             notes,
             status: activate ? 'ACTIVE' : 'UPCOMING',
             isCurrent: Boolean(activate),
@@ -339,7 +492,7 @@ export const deleteAcademicYear = async (
         await Promise.all([
             countQuery(`SELECT COUNT(*)::int AS cnt FROM "student_invoices" WHERE "academic_year_id" = :yearId`),
             countQuery(
-                `SELECT COUNT(*)::int AS cnt FROM "fee_payments" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+                `SELECT COUNT(*)::int AS cnt FROM "fee_payments" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
             ),
             countQuery(`SELECT COUNT(*)::int AS cnt FROM "classrooms" WHERE "academic_year_id" = :yearId`),
             countQuery(`SELECT COUNT(*)::int AS cnt FROM "homeworks" WHERE "academic_year_id" = :yearId`),
@@ -377,19 +530,27 @@ export const deleteAcademicYear = async (
         // 1. Fee children -> fee parents
         await execDelete(
             'fee_reminder_logs',
-            `DELETE FROM "fee_reminder_logs" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+            `DELETE FROM "fee_reminder_logs" WHERE "installment_id" IN (SELECT "id" FROM "student_invoice_installments" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)) OR "classroom_id" IN (SELECT "id" FROM "classrooms" WHERE "academic_year_id" = :yearId)`
+        );
+        await execDelete(
+            'fee_payment_reversals',
+            `DELETE FROM "fee_payment_reversals" WHERE "payment_id" IN (SELECT "id" FROM "fee_payments" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId))`
+        );
+        await execDelete(
+            'fee_refunds',
+            `DELETE FROM "fee_refunds" WHERE "payment_id" IN (SELECT "id" FROM "fee_payments" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId))`
         );
         await execDelete(
             'fee_payments',
-            `DELETE FROM "fee_payments" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+            `DELETE FROM "fee_payments" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
         );
         await execDelete(
             'student_invoice_installments',
-            `DELETE FROM "student_invoice_installments" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+            `DELETE FROM "student_invoice_installments" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
         );
         await execDelete(
             'student_invoice_items',
-            `DELETE FROM "student_invoice_items" WHERE "invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
+            `DELETE FROM "student_invoice_items" WHERE "student_invoice_id" IN (SELECT "id" FROM "student_invoices" WHERE "academic_year_id" = :yearId)`
         );
         await execDelete(
             'student_invoices',
@@ -398,6 +559,10 @@ export const deleteAcademicYear = async (
         await execDelete(
             'student_concessions',
             `DELETE FROM "student_concessions" WHERE "academic_year_id" = :yearId`
+        );
+        await execDelete(
+            'fee_structure_discounts',
+            `DELETE FROM "fee_structure_discounts" WHERE "fee_structure_id" IN (SELECT "id" FROM "fee_structures" WHERE "academic_year_id" = :yearId)`
         );
         await execDelete(
             'fee_structure_items',

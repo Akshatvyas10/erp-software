@@ -120,3 +120,40 @@ export const bulkToggleFormStatus = async (req, res, next) => {
         next(err);
     }
 };
+
+export const collectFee = async (req, res, next) => {
+    try {
+        const { amount, paymentMode, referenceNumber } = req.body;
+        const application = await admissionService.collectAdmissionFee({
+            req,
+            id: req.params.id,
+            amount,
+            paymentMode,
+            referenceNumber,
+        });
+        return success(res, { application }, 'Admission fee recorded');
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};
+
+export const convertOneClick = async (req, res, next) => {
+    try {
+        const { admissionNumber, rollNumber, tempPassword, invoiceAmount } = req.body || {};
+        const result = await admissionService.convertApplicationOneClick({
+            req,
+            id: req.params.id,
+            actionBy: req.user.id,
+            academicYearId: req.academicYearId || null,
+            admissionNumber,
+            rollNumber,
+            tempPassword,
+            invoiceAmount,
+        });
+        return success(res, result, 'Application converted to Student with Roll No & Invoice');
+    } catch (err) {
+        if (err.statusCode) return error(res, err.message, err.statusCode);
+        next(err);
+    }
+};

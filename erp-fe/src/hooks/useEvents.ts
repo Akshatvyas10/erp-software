@@ -13,6 +13,9 @@ export interface CalendarEvent {
     status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
     target_audience: 'ALL' | 'STAFF' | 'STUDENTS' | 'CLASS';
     target_class_id?: string;
+    send_sms?: boolean;
+    send_email?: boolean;
+    scheduled_for?: string | null;
     creator?: {
         id: string;
         firstName: string;
@@ -49,7 +52,10 @@ export const useCreateEvent = () => {
                 location: eventData.location,
                 status: eventData.status,
                 targetAudience: eventData.target_audience,
-                targetClassId: eventData.target_class_id
+                targetClassId: eventData.target_class_id,
+                sendSms: eventData.send_sms ?? false,
+                sendEmail: eventData.send_email ?? true,
+                scheduledFor: eventData.scheduled_for ?? null
             });
             return data.data;
         },
@@ -73,7 +79,10 @@ export const useUpdateEvent = () => {
                 location: data.location,
                 status: data.status,
                 targetAudience: data.target_audience,
-                targetClassId: data.target_class_id
+                targetClassId: data.target_class_id,
+                sendSms: data.send_sms ?? false,
+                sendEmail: data.send_email ?? true,
+                scheduledFor: data.scheduled_for ?? null
             });
             return response.data.data;
         },
@@ -110,13 +119,21 @@ export const useUpdateEventStatus = () => {
 export const useBulkGenerateHolidays = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (data: { sessionStartDate: string; sessionEndDate: string; saturdayRule: string; sundayRule: string }) => {
+        mutationFn: async (data: {
+            academicYearId?: string;
+            sessionStartDate?: string;
+            sessionEndDate?: string;
+            saturdayRule: string;
+            sundayRule: string;
+        }) => {
             const response = await api.post('/events/bulk-holidays', data);
             return response.data;
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['events'] });
             queryClient.invalidateQueries({ queryKey: ['academicYears'] });
+            queryClient.invalidateQueries({ queryKey: ['academic-years'] });
+            queryClient.invalidateQueries({ queryKey: ['currentAcademicYear'] });
         },
     });
 };

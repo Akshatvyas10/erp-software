@@ -5,6 +5,7 @@ import Topbar from "@/components/dashboard/Topbar";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { Loader2 } from "lucide-react";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { GlobalBreadcrumb } from "@/components/shared/GlobalBreadcrumb";
 import { PermissionUpdateDialog } from "@/components/shared/PermissionUpdateDialog";
 import { HistoricalSessionBanner } from "@/components/common/HistoricalSessionBanner";
@@ -83,24 +84,26 @@ export default function DashboardLayout() {
                     <HistoricalSessionBanner />
 
 
-                    <main className="flex-1 overflow-y-auto bg-muted/40 relative" onScroll={handleScroll}>
-                        {/* Sticky container for Breadcrumb */}
-                        <div className={`sticky top-2 z-[40] px-2 sm:px-6 transition-transform duration-300 pointer-events-none ${showBreadcrumb ? "translate-y-0" : "-translate-y-[150%]"}`}>
-                            <div className="pointer-events-auto w-full max-w-7xl mx-auto">
-                                <GlobalBreadcrumb />
-                            </div>
-                        </div>
-
-                        <div className="px-2 sm:px-6  pb-10">
-                            {isError && (
-                                <div className="mb-6 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center shadow-sm">
-                                    <span className="font-semibold mr-2">Error:</span> Failed to load permissions. Some features may be restricted.
+                    <main className="flex-1 min-h-0 flex flex-col bg-muted/40 relative">
+                        <ScrollArea className="flex-1 min-h-0" onViewportScroll={handleScroll}>
+                            {/* Sticky container for Breadcrumb */}
+                            <div className={`sticky top-2 z-[40] px-4 sm:px-6 transition-transform duration-300 pointer-events-none ${showBreadcrumb ? "translate-y-0" : "-translate-y-[150%]"}`}>
+                                <div className="pointer-events-auto w-full max-w-7xl mx-auto">
+                                    <GlobalBreadcrumb />
                                 </div>
-                            )}
-                            <div className="max-w-7xl mx-auto">
-                                <Outlet />
                             </div>
-                        </div>
+
+                            <div className="px-4 py-4 sm:px-6 sm:py-6 pb-10">
+                                {isError && (
+                                    <div className="mb-6 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center shadow-sm">
+                                        <span className="font-semibold mr-2">Error:</span> Failed to load permissions. Some features may be restricted.
+                                    </div>
+                                )}
+                                <div className="max-w-7xl mx-auto">
+                                    <Outlet />
+                                </div>
+                            </div>
+                        </ScrollArea>
                     </main>
                 </div>
                 <PermissionUpdateDialog />

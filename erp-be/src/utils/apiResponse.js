@@ -6,8 +6,9 @@ export const success = (res, data = null, message = 'Success', statusCode = 200)
     });
 };
 
-export const error = (res, message = 'Internal Server Error', statusCode = 500, errors = null) => {
+export const error = (res, message = 'Internal Server Error', statusCode = 500, errors = null, code = null) => {
     const payload = { success: false, message };
+    if (code) payload.code = code;
     if (errors) payload.errors = errors;
     return res.status(statusCode).json(payload);
 };

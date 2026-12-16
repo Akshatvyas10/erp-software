@@ -85,8 +85,12 @@ export default function CalendarPage() {
             </div>
 
             <EventFormDialog
+                key={selectedEvent?.id ?? (selectedDate ? selectedDate.toISOString() : 'new')}
                 open={isFormOpen}
-                onOpenChange={setIsFormOpen}
+                onOpenChange={(open) => {
+                    setIsFormOpen(open);
+                    if (!open) setSelectedEvent(null);
+                }}
                 event={selectedEvent}
                 initialDate={selectedDate}
                 onSubmit={handleFormSubmit}
